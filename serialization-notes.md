@@ -5,7 +5,7 @@ The sequence is as follows:
 1. The structure/class that we want to make se(de)rialisation-capable calls the `ADD_SERIALIZE_METHODS` macro:
 
 
-```
+```c++
 struct PrefilledTransaction {
     // Used as an offset since last prefilled tx in CBlockHeaderAndShortTxIDs,
     // as a proper transaction-in-block-index in PartiallyDownloadedBlock
@@ -33,7 +33,7 @@ struct PrefilledTransaction {
 
 2. The  `ADD_SERIALIZE_METHODS` macro, defined in `serialize.h`, includes `Serialize` and `Unserialize` as member functions of the class/struct that called it.
 
-```
+```c++
 #define ADD_SERIALIZE_METHODS                                         \
     template<typename Stream>                                         \
     void Serialize(Stream& s) const {                                 \
@@ -47,7 +47,7 @@ struct PrefilledTransaction {
 
 3. In the structure/class that we want to make se(de)rialisation-capable, we then override the behaviour of `SerializationOp`. This will then lead to `Serialize` and `Unserialize` being customised to the specific struct/class. In the above example, note:
 
-```
+```c++
     template <typename Stream, typename Operation>
     inline void SerializationOp(Stream& s, Operation ser_action) {
         uint64_t idx = index;
@@ -66,7 +66,7 @@ struct PrefilledTransaction {
 
 Note that in `ADD_SERIALIZE_METHODS`, `Serialize` calls `SerializationOp` with argument `CSerActionSerialize()`, whereas `Unserialize` calls it with argument `CSerActionUnserialize()`. These two are defined in `serialize.h` as follows:
 
-```
+```c++
 /**
  * Support for ADD_SERIALIZE_METHODS and READWRITE macro
  */
@@ -82,13 +82,13 @@ struct CSerActionUnserialize
 
 In compile time, then, this is used within the `READWRITE` macro, which is defined as:
 
-```
+```c++
 #define READWRITE(obj)      (::SerReadWrite(s, (obj), ser_action))
 ```
 
 Lastly, there are two definitions of `SerReadWrite`, given below:
 
-```
+```c++
 template<typename Stream, typename T>
 inline void SerReadWrite(Stream& s, const T& obj, CSerActionSerialize ser_action)
 {
@@ -106,7 +106,7 @@ In the end, because `READWRITE` gets `ser_action` in compile time, it will then 
 
 4. The `::Serialize` or `::Unserialize` call gets its behavior by the templated associated to the object's type.  There are many definitions, for example basic ones like below:
 
-```
+```c++
 template<typename Stream> inline void Serialize(Stream& s, char a    ) { ser_writedata8(s, a); } // TODO Get rid of bare char
 template<typename Stream> inline void Serialize(Stream& s, int8_t a  ) { ser_writedata8(s, a); }
 template<typename Stream> inline void Serialize(Stream& s, uint8_t a ) { ser_writedata8(s, a); }
@@ -140,7 +140,7 @@ template<typename Stream> inline void Unserialize(Stream& s, bool& a) { char f=s
 
 And there are also definitions for more complex types. Like for example a `shared_ptr`:
 
-```
+```c++
 template<typename Stream, typename T> void Serialize(Stream& os, const std::shared_ptr<const T>& p);
 template<typename Stream, typename T> void Unserialize(Stream& os, std::shared_ptr<const T>& p);
 
@@ -164,7 +164,7 @@ void Unserialize(Stream& is, std::shared_ptr<const T>& p)
 
 Importantly, there are default `Serialize` and `Unserialize` implementations that will call the respective `Serialize` and `Unserialize` implementations of the object. 
 
-```
+```c++
 /**
  * If none of the specialized versions above matched, default to calling member function.
  */
@@ -188,7 +188,7 @@ That default implementations above complete the cycle. For example, for `READWRI
 - Default serialize: CTxCompressorCodec(tx).Serialize(s)
 - which calls the serialise of `CTxCompressorCodec`, defined below:
 
-```
+```c++
 struct CTxCompressorCodec
 {
     boost::variant<CMutableTransaction*, CTransaction const*, CTransactionRef*> tx;
@@ -227,7 +227,7 @@ public:
 
 Lastly, in the specific case of the above `SerializationOp`, `compressTransaction` will finally lead to serialisations:
 
-```
+```c++
 template <typename Stream>
 void compressTransaction(Stream& s, CTransaction const& tx)
 {
@@ -240,7 +240,7 @@ void compressTransaction(Stream& s, CTransaction const& tx)
 
 For example, in `udprelay`, function `UDPFillMessagesFromBlock` serializes the block header to a `VectorOutputStream` like so:
 
-```
+```c++
     CBlockHeaderAndLengthShortTxIDs headerAndIDs(block, true);
     std::vector<unsigned char> header_data;
     header_data.reserve(2500 + 8 * block.vtx.size()); // Rather conservatively high estimate
@@ -250,7 +250,7 @@ For example, in `udprelay`, function `UDPFillMessagesFromBlock` serializes the b
 
 The `VectorOutputStream`, in turn, which is defined in `streams.h`, overrides the `<<` operator like so
 
-```
+```c++
 class VectorOutputStream {
 ...
 public:
