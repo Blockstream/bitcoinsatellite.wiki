@@ -56,11 +56,14 @@ The concept of multicast addressing refers to the destination of the UDP message
 Next, we shall discuss the data that the Blockstream Satellite network broadcasts worldwide using the Bitcoin Satellite application.
 
 The Blockstream Satellite network continuously broadcasts three independent streams:
-Newly mined blocks in real-time as they arise on the peer-to-peer (p2p) Bitcoin network.
-The past 24h of blocks (past 144 blocks on average).
-The full blockchain.
+
+1. Newly mined blocks in real-time as they arise on the peer-to-peer (p2p) Bitcoin network.
+2. The past 24h of blocks (past 144 blocks on average).
+3. The full blockchain.
 
 Stream 1 allows bitcoin satellite receiver (Rx) nodes to stay in sync with the blockchain promptly. As soon as a new block is mined, this block gets propagated over the satellite network. The satellite transmitter (Tx) nodes maintained by Blockstream use the full capacity of the satellite links (currently of ~1.6 Mbps) to transmit new blocks once they arise. Once a new block is fully propagated, and while waiting for the next block, the transmitters distribute the satellite link capacity among the streams 2 and 3. Conceptually, this multiplexing of stream looks as follows:
+
+![sat_streams_multiplexing](uploads/af046cd4ab2337da7f5d0d972d853212/sat_streams_multiplexing.png)
 
 Stream 2 (the past 24h of blocks) allows Rx nodes worldwide to recover from losses or temporary reception outages. A satellite receiver can experience complete interruptions or significant reception failures due to weather conditions (primarily under heavy rain). Stream 2 is what allows such receivers to recover from such circumstances. The satellite network allocates 96 kbps for this stream, so it runs at a relatively low bit rate, but enough to achieve its purpose.
 
@@ -79,9 +82,10 @@ After splitting the original block, the Bitcoin Satellite sender node will post-
 Each FEC chunk is sent on an independent UDP datagram with multicast addressing. The UDP multicast listeners (satellite receivers), in turn, collect the chunks and track whether a sufficient number of them have been received for each block. 
 
 Each UDP datagram contains metadata in addition to the FEC chunk. The noteworthy metadata fields of each UDP message are the following:
-Hash prefix
-Original data object length
-Chunk ID
+- Hash prefix
+- Original data object length
+- Chunk ID
+
 The hash prefix is a 64-bit prefix of the block hash. At first, the receivers rely on this information to organize which chunk belongs to each block. The *original data object length* is the information that allows receivers to figure out how many chunks are necessary for each block. Lastly, the chunk id is an identification (a sequence number) of the chunk. 
 
 A receiver uses the metadata fields to process an incoming UDP message as follows. First, it will check the hash prefix and verify if it still needs chunks for this block. In the positive case, it will proceed. Next, it will check if it already has the incoming chunk (with the specific chunk ID). If not, it will proceed and store the chunk. Once it has a sufficient number of chunks (based on the original object length), it will finally feed the chunks into the FEC decoder and recover the data object.
