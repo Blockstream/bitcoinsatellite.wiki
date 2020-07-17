@@ -71,24 +71,45 @@ Stream 3 continuously propagates the entire blockchain. One could set up a fresh
 
 ## How Bitcoin Satellite Works
 
-Bitcoin Satellite aims at transporting Bitcoin blocks reliably over the lossy satellite channels. That is, it tries to maximize the chances of carrying blocks successfully to receivers worldwide, despite the potential losses that each receiver can experience due to local weather conditions.
+Bitcoin Satellite aims at transporting Bitcoin blocks reliably over the lossy satellite channels. That is, it tries to maximize the chances of carrying blocks successfully to receivers worldwide, despite the potential losses that each receiver can experience due to local weather conditions. 
 
-### Chunk Transmissions
+The way it achieves reliable transport is based on the FEC schemes mentioned earlier, particularly the erasure coding approach. Each block is split into multiple chunks of data, which we call *FEC chunks*. Bitcoin Satellite alternates FEC chunks corresponding to distinct blocks such that it can maximize the outage interval that a receiver can tolerate. It also has a mechanism to speed up the transport of new blocks recently mined in the p2p network. In the sequel, we explain these aspects in detail.
 
-The way it achieves reliable transport is largely based on the FEC schemes mentioned earlier, particularly the erasure coding. Each block is split into multiple chunks of data, each containing 1152 bytes. Given that the chunk size is fixed, it is the number of chunks that varies among blocks. While tiny blocks can be split into a few fragments, large ones can use more than a thousand chunks.
+## FEC Chunk Generation and Encapsulation
 
-After splitting the original block, the Bitcoin Satellite sender node will post-process all chunks through the FEC encoder. The encoder takes the `x` original chunks and produces `y` completely different (FEC-encoded) chunks, where `y > x`. In order words, it encodes the data and adds redundancy. For example, when processing a block that originally divides into 1000 fragments, the sender will send 1110 FEC-encoded chunks, i.e., it will add 110 pieces of redundancy.
+Each block transmitted via the UDP multicast service (option `-udpmulticasttx`) is first split into multiple chunks of data, each containing 1152 bytes. The chunk size is fixed and it is the number of chunks that varies among blocks. While tiny blocks can be split into a few fragments, large ones can use more than a thousand chunks.
 
-Each FEC chunk is sent on an independent UDP datagram with multicast addressing. The UDP multicast listeners (satellite receivers), in turn, collect the chunks and track whether a sufficient number of them have been received for each block. 
+After splitting the original block, the Bitcoin Satellite sender node will post-process all chunks through the FEC encoder. The encoder takes the `x` original chunks and produces `y` completely different (FEC-encoded) chunks, where `y > x`. In order words, it encodes the data and adds redundancy. For example, when processing a block that originally occupies 1000 fragments, the sender will send 1110 FEC-encoded chunks, i.e., it will add 110 pieces of redundancy.
+
+In most cases, the Rx end can decode the original block by receiving any combination of `x` chunks. Hence, the redundant chunks are just for added protection. If the actual number of chunks sent is `y` and `y > x`, this means that there are `y-x` excess chunks. This excess number corresponds to the number of chunks that the Rx node can miss while still recovering the data. In the example where the Tx node sends `y=1110` chunks for a block that originally has `x=1000`, an Rx node can miss up to `110` chunks and still recover the block. So that's how redundancy helps with the reliability of the communication.
+
+Each FEC chunk is sent on an independent UDP datagram with multicast addressing. The UDP multicast listeners (satellite receivers), in turn, collect the chunks and track whether a sufficient number of them has been received for each block. 
 
 Each UDP datagram contains metadata in addition to the FEC chunk. The noteworthy metadata fields of each UDP message are the following:
+
 - Hash prefix
 - Original data object length
 - Chunk ID
 
-The hash prefix is a 64-bit prefix of the block hash. At first, the receivers rely on this information to organize which chunk belongs to each block. The *original data object length* is the information that allows receivers to figure out how many chunks are necessary for each block. Lastly, the chunk id is an identification (a sequence number) of the chunk. 
+The *hash prefix* is a 64-bit prefix of the block hash. At first, the receivers rely on this information to organize which chunk belongs to each block. The *original data object length* is the information that allows receivers to figure out how many chunks are necessary for each block. Lastly, the *chunk ID* is an identification (a sequence number) of the chunk. 
 
-A receiver uses the metadata fields to process an incoming UDP message as follows. First, it will check the hash prefix and verify if it still needs chunks for this block. In the positive case, it will proceed. Next, it will check if it already has the incoming chunk (with the specific chunk ID). If not, it will proceed and store the chunk. Once it has a sufficient number of chunks (based on the original object length), it will finally feed the chunks into the FEC decoder and recover the data object.
+A receiver uses the metadata fields to process an incoming UDP message as follows. First, it will check the hash prefix and verify if it still needs chunks for this block (with this hash prefix). In the positive case, it will proceed. Next, it will check if it already has the incoming chunk (with the specific chunk ID). If not, it will proceed and store the chunk. Once it has a sufficient number of chunks (based on the original object length), it will finally feed the chunks into the FEC decoder and recover the data object.
+
+### Interleaved Chunk Transmissions
+
+So we already know that each Bitcoin block is split into multiple FEC chunks (sometimes up to two thousand) and that each chunk is sent on a UDP packet. The next aspect to discuss is how we alternate between chunks of different blocks. The strategy differs among the streams that are sent over the Blockstream Satellite network.
+
+Recall that stream 2 refers to the transmission of the past 24h of blocks, and stream 3 carries the full blockchain. In both of them, we interleave (alternate in time) the chunks of several consecutive blocks. For example, consider a window of blocks of various lengths, as follows: 
+
+![block_window](uploads/da8a355db042752529fde0500b9a6f8d/block_window.png)
+
+The most natural approach for transmission would be to transmit block 1 first, then transmit block 2 fully, and so on. However, this is not how the bitcoin satellite transmitter works. Instead, it continuously iterates over a window of blocks while transmitting a single chunk out of each. The process becomes as follows:
+
+![interleaved_tx](uploads/dd3ac9ef9ccf92a98891c22648160946/interleaved_tx.png)
+
+On the first iteration, the transmission loop in this example sends one chunk from each of the seven blocks. It continues doing so until, eventually, one block gets fully transmitted. In the example, the first block to complete transmission would be block 4, which only has three chunks. As soon as a block gets fully transmitted, a new one is added to the window. As a result, the transmission window keeps moving.
+
+The main motivation for such interleaved transmissions is to protect from error bursts and outages. Suppose that the transmitter sends one chunk per second and that suddenly a receiver experiences a 200-second outage.  If the sender node did not interleave the chunks, the receiver would miss 200 pieces of the same block. As a result, it could not recover the data (if the Tx node sends less than 200 redundant chunks). In contrast, in the interleaved scenario, the losses of each block are reduced and distributed among many blocks. For instance, if the window of interleaved blocks contains 200 blocks, then in a 200-second outage, each block only loses one chunk. 
 
 
 
