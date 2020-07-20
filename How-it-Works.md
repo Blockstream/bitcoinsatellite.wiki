@@ -1,21 +1,19 @@
 <!-- markdown-toc start - Don't edit this section. Run M-x markdown-toc-generate-toc again -->
 **Table of Contents**
-
-- [-](#-)
+- [Fundamental Concepts](#fundamental-concepts)
     - [Forward Error Correction (FEC)](#forward-error-correction-fec)
     - [Erasure FEC Coding](#erasure-fec-coding)
     - [UDP and Multicast Addressing](#udp-and-multicast-addressing)
-    - [Satellite Transmissions](#satellite-transmissions)
-    - [Satellite Reception](#satellite-reception)
-    - [How Bitcoin Satellite Achieves Reliable Transport of Blocks](#how-bitcoin-satellite-achieves-reliable-transport-of-blocks)
-        - [FEC Chunk Generation and Decoding](#fec-chunk-generation-and-decoding)
-        - [FEC Chunk Encapsulation and Tracking](#fec-chunk-encapsulation-and-tracking)
-        - [Interleaved Chunk Transmissions](#interleaved-chunk-transmissions)
-    - [How Bitcoin Satellite Improves Block Transmission Speeds](#how-bitcoin-satellite-improves-block-transmission-speeds)
-    - [Compressed Transactions](#compressed-transactions)
-    - [Monitoring the FEC decoding process](#monitoring-the-fec-decoding-process)
-    - [Monitoring the Txn Hit Ratio](#monitoring-the-txn-hit-ratio)
-
+- [Satellite Transmissions](#satellite-transmissions)
+- [Satellite Reception](#satellite-reception)
+- [How Bitcoin Satellite Achieves Reliable Transport of Blocks](#how-bitcoin-satellite-achieves-reliable-transport-of-blocks)
+    - [FEC Chunk Generation and Decoding](#fec-chunk-generation-and-decoding)
+    - [FEC Chunk Encapsulation and Tracking](#fec-chunk-encapsulation-and-tracking)
+    - [Interleaved Chunk Transmissions](#interleaved-chunk-transmissions)
+- [How Bitcoin Satellite Improves Block Transmission Speeds](#how-bitcoin-satellite-improves-block-transmission-speeds)
+- [Compressed Transactions](#compressed-transactions)
+- [Monitoring the FEC decoding process](#monitoring-the-fec-decoding-process)
+- [Monitoring the Txn Hit Ratio](#monitoring-the-txn-hit-ratio)
 <!-- markdown-toc end -->
 
 Bitcoin Satellite is an application based on Bitcoin FIBRE and Bitcoin Core. It
