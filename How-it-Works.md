@@ -1,115 +1,639 @@
-Bitcoin Satellite is an application based on Bitcoin FIBRE and Bitcoin Core. It is the application used for transmission and reception of blocks over the Blockstream Satellite network. The transmitter nodes maintained by Blockstream use this application to send blocks over the satellite links. The receiver nodes maintained by users worldwide, in turn, rely on this application to receive blocks acquired via specialized satellite receiver hardware.
+<!-- markdown-toc start - Don't edit this section. Run M-x markdown-toc-generate-toc again -->
+**Table of Contents**
 
-As a fork of Bitcoin Core, Bitcoin Satellite uses the same applications: `bitcoind` or `bitcoin-qt`. The difference is that it introduces two new options: `-udpmulticasttx` and `-udpmulticast`. These options implement the transmission and reception of data over one-way multicast-addressed UDP streams. Such UDP multicast streams can carry blockchain data with special formatting and mechanisms suitable for satellite transmissions.
+- [-](#-)
+    - [Forward Error Correction (FEC)](#forward-error-correction-fec)
+    - [Erasure FEC Coding](#erasure-fec-coding)
+    - [UDP and Multicast Addressing](#udp-and-multicast-addressing)
+    - [Satellite Transmissions](#satellite-transmissions)
+    - [Satellite Reception](#satellite-reception)
+    - [How Bitcoin Satellite Achieves Reliable Transport of Blocks](#how-bitcoin-satellite-achieves-reliable-transport-of-blocks)
+        - [FEC Chunk Generation and Decoding](#fec-chunk-generation-and-decoding)
+        - [FEC Chunk Encapsulation and Tracking](#fec-chunk-encapsulation-and-tracking)
+        - [Interleaved Chunk Transmissions](#interleaved-chunk-transmissions)
+    - [How Bitcoin Satellite Improves Block Transmission Speeds](#how-bitcoin-satellite-improves-block-transmission-speeds)
+    - [Compressed Transactions](#compressed-transactions)
+    - [Monitoring the FEC decoding process](#monitoring-the-fec-decoding-process)
+    - [Monitoring the Txn Hit Ratio](#monitoring-the-txn-hit-ratio)
 
-In this guide, we thoroughly explain the mechanisms introduced by options `-udpmulticasttx` and `-udpmulticast`. More generally, we explain how Bitcoin Satellite works and how you can use it effectively. 
+<!-- markdown-toc end -->
+
+Bitcoin Satellite is an application based on Bitcoin FIBRE and Bitcoin Core. It
+is the application used for transmission and reception of blocks over the
+Blockstream Satellite network. The transmitter nodes maintained by Blockstream
+use this application to send blocks over the satellite links. The receiver nodes
+run by users worldwide, in turn, rely on this application in conjunction with
+specialized receiver hardware to receive the blocks sent via satellite.
+
+As a fork of Bitcoin Core, Bitcoin Satellite uses the same applications:
+`bitcoind` or `bitcoin-qt`. The difference is that it introduces two new
+options: `-udpmulticasttx` and `-udpmulticast`. These options implement the
+transmission and reception of data over one-way multicast-addressed UDP
+streams. Such UDP multicast streams can carry blockchain data with special
+mechanisms that are suitable for satellite transmissions.
+
+In this guide, we thoroughly explain the mechanisms introduced by options
+`-udpmulticasttx` and `-udpmulticast`. More generally, we explain how Bitcoin
+Satellite works and how you can use it effectively.
 
 ## Fundamental Concepts
 
-To start, we shall explain some of the fundamental concepts. If you understand them now, you will have an easier time understanding the main features of Bitcoin Satellite.
+To start, we shall explain some of the fundamental concepts. If you understand
+them now, you will have an easier time understanding the main features of
+Bitcoin Satellite.
 
 ### Forward Error Correction (FEC)
 
-The main goal of forward error correction (FEC) mechanisms is to transport data objects reliably. In other words, an FEC mechanism increases the chances of recovering a data object despite the occurrence of data loss. For example, when receiving data over a satellite link, there are significant chances of missing parts of the data. So here is where FEC comes in. An FEC encoder will add redundant information to a data object. On the receiving end, in turn, an FEC decoder will try to recover the original data based on the received information, even if there are lots of errors or missing pieces.
+The main goal of a forward error correction (FEC) mechanism is to transport data
+reliably over a communication channel that can corrupt the data (i.e., a lossy
+channel). An FEC mechanism increases the chances of recovering a data object
+despite the occurrence of data loss. For example, when receiving data over a
+satellite link, the receiver will often miss parts of the data. So in this
+context, an FEC scheme comes handy.
+
+An FEC encoder adds redundant information to a data object. On the receiving
+end, in turn, an FEC decoder tries to recover the original data based on the
+received information (including the added redundancy). If the excess (redundant)
+information is sufficiently long, the receiver can recover the data even if
+there are lots of errors or missing pieces.
 
 In general, an FEC mechanism works as follows:
 
-![fec_mechanism](uploads/77dece3d7f76bc61d597c35ad0dc9fd3/fec_mechanism.png)
+![fec_mechanism](img/fec_mechanism.png)
 
-That is, the sender applies the FEC coding, and the receiving end applies the decoding step. 
+That is, the sender applies the FEC coding, and the receiving end applies the
+decoding step.
 
 ### Erasure FEC Coding
 
-A particular category of FEC schemes consists of the so-called **erasure codes**. What's different about them is that they focus on the case of data received with missing pieces, rather than data acquired with errors. For example, suppose the original data can be split into several chunks of equal size, as follows: 
+A particular type of FEC scheme consists of the so-called **erasure
+codes**. What's different about them is that they focus on the case of data
+received with missing pieces, rather than data acquired with errors. For
+example, suppose the original data can be split into several chunks of equal
+size, as follows:
 
-![data_chunks](uploads/c4e4fddbb01fbf714a65c785f728c8b5/data_chunks.png)
+![data_chunks](img/data_chunks.png)
 
-Next, suppose that all chunks are sent over a satellite link, but the receiver only gets some of them:
+Next, suppose that all chunks are sent over a satellite link, but the receiver
+only gets some of them:
 
-![erasures](uploads/de246d5d159e86b2c7c854756beb92c1/erasures.png)
+![erasures](img/erasures.png)
 
 That is, in this example, the receiver missed chunks 3 and 4.
 
-The primary goal of an **erasure code** FEC mechanism is to fill the missing pieces, which are called **erasures**.
+The primary goal of an **erasure code** FEC mechanism is to fill the missing
+pieces, which are called **erasures**.
 
-The way the mechanism works is again by using redundancy. Instead of transmitting only the original chunks of the data object, the transmitter will also send extra (redundant) chunks. With that, the receiving end can miss some chunks, but as long as it receives enough of them, it can still recover the original data. So the FEC mechanism becomes as in the following illustration:
+The way the mechanism works is again by using redundancy. Instead of
+transmitting only the original chunks of the data object, the transmitter also
+sends extra (redundant) chunks. With that, the receiving end can tolerate the
+loss of some chunks. As long as the receiver gets enough chunks, it can still
+recover the original data. So the FEC mechanism becomes as in the following
+illustration:
 
-You can think that one way to accomplish the same thing would be to transmit the original data chunks repeatedly. For example, instead of sending them only once, to send each one of them twice. Then, the receiver would have higher chances of collecting all the pieces of the data. However, the main point of using an erasure FEC mechanism is that it is designed to recover the data more efficiently. An FEC mechanism can recover the data much more efficiently than a simple data repetition strategy.
+You can think that one way to accomplish the same thing would be to transmit the
+original data chunks repeatedly. For example, instead of sending them only once,
+to send each one of them twice. Then, the receiver would have higher chances of
+collecting all the pieces of the data. However, an erasure FEC mechanism can
+recover the data much more efficiently than a simple data repetition strategy.
 
-The primary efficiency mechanism is the ability to recover **any** missing piece based on **any** incoming chunk. We illustrated above an example where chunks 3 and 4 out of five fragments were missing on reception. However, suppose that the receiver, now featuring an FEC mechanism, does lose the same chunks (3 and 4), but receives two extra (redundant) chunks, like so:
+The primary efficiency mechanism is the ability to recover **any** missing piece
+based on **any** incoming chunk. We illustrated above an example where chunks 3
+and 4 out of five fragments were missing on reception. However, suppose that the
+receiver, now featuring an FEC mechanism, does lose the same chunks (3 and 4),
+but receives two extra (redundant) chunks, like so:
 
-![erasures_plus_redundancy](uploads/e9a25b7263ecd6a3da0b340ab93e1497/erasures_plus_redundancy.png)
+![erasures_plus_redundancy](img/erasures_plus_redundancy.png)
 
-In this case, a well designed FEC mechanism can recover the missing chunks (3 and 4) based on any other two extra chunks. In this illustration, the redundant fragments (6 and 7) would be enough for the receiver to fill the missing pieces. In contrast, a mechanism based on repetition needs to receive the exact duplicates of the missing pieces, that is, the copies of chunks 3 and 4, which is a far more inefficient approach. 
+In this case, a well designed FEC mechanism can recover the missing chunks (3
+and 4) based on any other two extra chunks. In this illustration, the redundant
+fragments (6 and 7) would be enough for the receiver to fill the missing
+pieces. In contrast, a mechanism based on repetition needs to receive the exact
+duplicates of the missing pieces, that is, the copies of chunks 3 and 4, which
+is a far more inefficient approach.
 
-The erasure code FEC approach is the one of choice on Bitcoin Satellite.
-With the specific transmission protocol used by the Blockstream Satellite network (the DVB-S2 standard), it turns out that the receivers only output correctly-recovered chunks of data. If a specific fragment of data is wrongly received, an integrity check will identify the problem and drop it. As a result, the receivers may only miss some chunks (the ones that are dropped), but never receive chunks with errors. Hence, the erasure coding FEC schemes are perfect for the job.
+The erasure code FEC approach is the one of choice on Bitcoin Satellite. With
+the specific transmission protocol used by the Blockstream Satellite network
+(the DVB-S2 standard), it turns out that the receivers only output
+correctly-recovered chunks of data. If a specific fragment of data is wrongly
+received, an *integrity check* identifies the problem and drops the chunk. As a
+result, the receivers may only miss some chunks (the ones that are dropped), but
+never receive chunks with errors. Hence, an erasure coding FEC scheme is
+perfectly suitable to overcome the chunk losses.
 
 ### UDP and Multicast Addressing
 
-UDP is a connectionless protocol for transmitting data over a network. Once a UDP sender sends a message, it does not wait for a reply or acknowledgment from the recipient. Also, the UDP sender does not retransmit the data if the UDP recipient misses it (it cannot tell the recipient missed the message). Hence, this is a lightweight protocol suitable for one-way transmissions. It is opposed to the widely used TCP, which includes connections, retransmissions, and other features, but requires two-way communication. UDP is used in Bitcoin satellite primarily due to its one-way nature, as satellite receiver nodes can only receive data but not transmit.
+UDP is a connectionless protocol for transmitting data over a network. Once a
+UDP sender sends a message, it does not wait for a reply or an acknowledgment
+from the recipient. Also, the UDP sender does not retransmit the data if the UDP
+recipient misses it (it cannot tell whether the recipient missed the
+message). Hence, UDP is a lightweight protocol suitable for one-way
+transmissions. It is opposed to the widely used TCP, which includes connections,
+retransmissions, and other features, but requires two-way communication. UDP is
+used in Bitcoin satellite primarily due to its one-way nature, as satellite
+receiver nodes can only receive data but not transmit.
 
-The concept of multicast addressing refers to the destination of the UDP messages. A point-to-point UDP transmission scheme is called unicast-addressed. It consists of one sender node that posts a message to a specific recipient. In contrast, with multicast addressing, the UDP communication becomes point-to-multipoint. A sender node (think the satellite transmitters) will post a message for many recipients simultaneously (think the satellite receivers). A multicast receiver is any node that claims to be interested in a particular multicast destination address. This is the scheme used by options `-udpmulticast` and `-udpmulticasttx` introduced in Bitcoin Satellite.
+The concept of multicast addressing refers to the destination of the UDP
+messages. A point-to-point UDP transmission scheme is called
+unicast-addressed. It consists of one sender node that posts a message to a
+specific recipient. In contrast, with multicast addressing, the communication
+becomes point-to-multipoint. A multicast transmitter node (think the satellite
+transmitters) sends a message for many recipients simultaneously (the satellite
+receivers). A multicast receiver, in turn, consists of any node or application
+that claims to be interested in a particular multicast destination address. As
+discussed later, the `bitcoind` application of Bitcoin Satellite will be such a
+multicast listener claiming interest on a specific destination address.
 
-## Blockstream Satellite Transmissions
+## Satellite Transmissions
 
-Next, we shall discuss the data that the Blockstream Satellite network broadcasts worldwide using the Bitcoin Satellite application.
+Next, we shall discuss the data that the Blockstream Satellite network
+broadcasts worldwide using the Bitcoin Satellite application.
 
-The Blockstream Satellite network continuously broadcasts three independent streams:
+The Blockstream Satellite network continuously broadcasts three independent
+streams: Newly mined blocks in real-time as they arise on the peer-to-peer (p2p)
+Bitcoin network.  The past 24h of blocks (past 144 blocks on average).  The full
+blockchain.
 
-1. Newly mined blocks in real-time as they arise on the peer-to-peer (p2p) Bitcoin network.
-2. The past 24h of blocks (past 144 blocks on average).
-3. The full blockchain.
+Stream 1 allows bitcoin satellite receiver (Rx) nodes to stay in sync with the
+blockchain in real-time. As soon as a new block is mined, this block gets
+propagated over the satellite network. The satellite transmitter (Tx) nodes
+maintained by Blockstream use the full capacity of the satellite links
+(currently of ~1.6 Mbps) to transmit new blocks once they arise. Once a new
+block is fully propagated, and while waiting for the next block, the
+transmitters distribute the satellite link capacity among the streams 2
+and 3. Thus, conceptually, this multiplexing of stream looks as follows:
 
-Stream 1 allows bitcoin satellite receiver (Rx) nodes to stay in sync with the blockchain promptly. As soon as a new block is mined, this block gets propagated over the satellite network. The satellite transmitter (Tx) nodes maintained by Blockstream use the full capacity of the satellite links (currently of ~1.6 Mbps) to transmit new blocks once they arise. Once a new block is fully propagated, and while waiting for the next block, the transmitters distribute the satellite link capacity among the streams 2 and 3. Conceptually, this multiplexing of stream looks as follows:
+![sat_streams_multiplexing](img/sat_streams_multiplexing.png)
 
-![sat_streams_multiplexing](uploads/af046cd4ab2337da7f5d0d972d853212/sat_streams_multiplexing.png)
+where it should be noted that Stream 1 only runs when there is a new block to
+send and then sleeps until the next block.
 
-Stream 2 (the past 24h of blocks) allows Rx nodes worldwide to recover from losses or temporary reception outages. A satellite receiver can experience complete interruptions or significant reception failures due to weather conditions (primarily under heavy rain). Stream 2 is what allows such receivers to recover from such circumstances. The satellite network allocates 96 kbps for this stream, so it runs at a relatively low bit rate, but enough to achieve its purpose.
+Stream 2 (the past 24h of blocks) allows Rx nodes worldwide to recover from
+losses or temporary reception outages. A satellite receiver can experience
+complete interruptions or significant reception failures due to weather
+conditions (primarily under heavy rain). Stream 2 repeats the recently mined
+blocks and the past 24h of blocks, such that even if the receiver misses a block
+on Stream 1, it can still get its repetition on Stream 2. The satellite network
+allocates 96 kbps for Stream 2. Compared to the full satellite capacity (~1.6
+Mbps), this stream runs at a relatively low bit rate. However, this rate is
+enough to achieve the repetition of the past 24h of blocks in less than 24h.
 
-Stream 3 continuously propagates the entire blockchain. One could set up a fresh new Bitcoin node with a satellite receiver and still achieve the full sync by receiving only from the Blockstream Satellite network. The network allocates approximately 1.5 Mbps to this stream. As a result, the complete sync can be accomplished in slightly more than 20 days.
+Stream 3 continuously propagates the entire blockchain. One could set up a fresh
+new Bitcoin node attached to a satellite receiver and still achieve the full
+sync by receiving only from the Blockstream Satellite network. The network
+allocates approximately 1.5 Mbps to this stream. As a result, the complete sync
+can be accomplished in slightly more than 20 days.
 
-## How Bitcoin Satellite Works
+The Blockstream Satellite transmitter nodes (maintained by Blockstream),
+generate the three referred streams using only two instances of option
+`-udpmulticasttx` on their `bitcoin.conf` files. This is because a
+`-udpmulticasttx` instance always transmits newly mined blocks. Hence, there is
+no need to set up a dedicated `-udpmulticasttx` instance just for Stream 1. The
+first `-udpmulticasttx` instance of the transmitter nodes runs Stream 2 and
+contributes to Stream 1. Similarly, the second `-udpmulticasttx` instance runs
+Stream 3 and part of Stream 1.
 
-Bitcoin Satellite aims at transporting Bitcoin blocks reliably over the lossy satellite channels. That is, it tries to maximize the chances of carrying blocks successfully to receivers worldwide, despite the potential losses that each receiver can experience due to local weather conditions. 
+The traffic generated by the two `-udpmulticasttx` instances is sent over the
+Blockstream Satellite network with noteworthy differences.  The satellite
+transmissions originating from the first `-udpmulticasttx` (Stream 2 and part of
+Stream 1) have low throughput and are carried on a modulation scheme that can be
+received even under poor weather conditions. In contrast, the satellite
+transmissions originating from the second `-udpmulticasttx` instance (Stream 3
+and part of Stream 1) are sent with substantially higher throughput, but on a
+modulation scheme that requires considerably better signal quality on the
+receiving end. In the end, as mentioned in the [receiver
+documentation](https://github.com/Blockstream/satellite/blob/master/doc/hardware.md#satellite-dish),
+Stream 3 (for full blockchain sync) may not be received at all times, and it
+generally requires better receiver hardware.
 
-The way it achieves reliable transport is based on the FEC schemes mentioned earlier, particularly the erasure coding approach. Each block is split into multiple chunks of data, which we call *FEC chunks*. Bitcoin Satellite alternates FEC chunks corresponding to distinct blocks such that it can maximize the outage interval that a receiver can tolerate. It also has a mechanism to speed up the transport of new blocks recently mined in the p2p network. In the sequel, we explain these aspects in detail.
+## Satellite Reception
 
-## FEC Chunk Generation and Encapsulation
+A [Blockstream Satellite
+receiver](https://github.com/Blockstream/satellite#hardware) receives the
+multicast-addressed UDP packets sent over satellite. Upon reception, these
+messages are conveyed over the local network to the interested multicast
+listeners. The Bitcoin Satellite application is one of such listeners.
 
-Each block transmitted via the UDP multicast service (option `-udpmulticasttx`) is first split into multiple chunks of data, each containing 1152 bytes. The chunk size is fixed and it is the number of chunks that varies among blocks. While tiny blocks can be split into a few fragments, large ones can use more than a thousand chunks.
+A Bitcoin Satellite receiver (Rx) node runs `bitcoind` with option
+`-udpmulticast` on its `bitcoin.conf` file. This option leads to `bitcoind`
+joining the multicast listeners interested in the particular address
+(239.0.0.2:4434) to which the Blockstream Satellite transmitters send the UDP
+packets.
 
-After splitting the original block, the Bitcoin Satellite sender node will post-process all chunks through the FEC encoder. The encoder takes the `x` original chunks and produces `y` completely different (FEC-encoded) chunks, where `y > x`. In order words, it encodes the data and adds redundancy. For example, when processing a block that originally occupies 1000 fragments, the sender will send 1110 FEC-encoded chunks, i.e., it will add 110 pieces of redundancy.
+## How Bitcoin Satellite Achieves Reliable Transport of Blocks
 
-In most cases, the Rx end can decode the original block by receiving any combination of `x` chunks. Hence, the redundant chunks are just for added protection. If the actual number of chunks sent is `y` and `y > x`, this means that there are `y-x` excess chunks. This excess number corresponds to the number of chunks that the Rx node can miss while still recovering the data. In the example where the Tx node sends `y=1110` chunks for a block that originally has `x=1000`, an Rx node can miss up to `110` chunks and still recover the block. So that's how redundancy helps with the reliability of the communication.
+Bitcoin Satellite aims at transporting Bitcoin blocks reliably over the lossy
+satellite channels. That is, it tries to maximize the chances of carrying blocks
+successfully to receivers worldwide, despite the random losses that each
+receiver can experience due to local weather conditions.
 
-Each FEC chunk is sent on an independent UDP datagram with multicast addressing. The UDP multicast listeners (satellite receivers), in turn, collect the chunks and track whether a sufficient number of them has been received for each block. 
+The way it achieves reliable transport is based on the FEC schemes mentioned
+earlier, particularly the erasure coding approach. Each block is split into
+multiple chunks of data, which we call *FEC chunks*. Then, the FEC chunks
+corresponding to hundreds of blocks are alternated over time to maximize the
+outage interval that a receiver can tolerate. This process is thoroughly
+explained next.
 
-Each UDP datagram contains metadata in addition to the FEC chunk. The noteworthy metadata fields of each UDP message are the following:
+### FEC Chunk Generation and Decoding
+
+As mentioned earlier, each block transmitted via the UDP multicast service
+(option `-udpmulticasttx`) is first split into multiple chunks of data, each
+containing 1152 bytes. Subsequently, the Bitcoin Satellite sender node
+post-processes all chunks through the so-called *FEC encoder*. The encoder takes
+`x` original fragments and produces `y` completely different (FEC-encoded)
+chunks, where `y > x`. In other words, it encodes (modifies) the data to
+facilitate decoding and adds extra (redundant) chunks (given `y > x`). For
+example, when processing a block that originally occupies 1000 fragments, the
+transmitter node sends 1110 FEC chunks, i.e., it adds 110 pieces of redundancy.
+
+Each FEC chunk is sent on an independent multicast-addressed UDP datagram. The
+UDP multicast listeners (satellite receivers), in turn, collect the chunks and
+track whether a sufficient number of them has been received for each block. Once
+a sufficient number of FEC chunks has been acquired, the receiver decodes the
+block from the FEC-encoded object. Finally, it processes the FEC-decoded block
+through the usual Bitcoin Core processing mechanisms.
+
+In most cases, the Rx node can decode a block by receiving any combination of
+`x` distinct chunks, where, once again, `x` represents the number of fragments
+derived from the original block (before the FEC encoding). Hence, the receiver
+needs to track how many different chunks it has acquired for each block coming
+via satellite. Once it has `x` unique chunks for a given block, it starts trying
+to decode the FEC object.
+
+The actual number of chunks sent by the transmitter nodes for each block is `y`,
+where `y > x` such that there are `y-x` excess chunks. This excess number
+corresponds to the number of chunks that the Rx node can miss while still being
+able to recover the block. In the example where the Tx node sends `y=1110`
+chunks for a block that originally has `x=1000`, an Rx node can miss up to `110`
+chunks and still recover the block.
+
+So the two key elements of the decoding process are: 1) redundancy; and 2)
+efficient data recovery mechanism provided by the FEC scheme. The redundancy
+element comes from the transmitter sending `y` FEC chunks for each block of `x`
+original chunks, with `y > x`. The efficient data recovery comes from the FEC
+scheme's ability to recover the original data from any set of `x` distinct
+chunks on the receiving end. It implies that the Rx node can lose any set of
+`y-x` chunks safely most of the time.
+
+### FEC Chunk Encapsulation and Tracking
+
+The next question is how the Rx node can track the incoming FEC chunks.  The
+Bitcoin Satellite implementation uses the encapsulation protocol from Bitcoin
+FIBRE with minor modifications. This protocol adds enough information into the
+UDP packets to allow receivers to track the incoming FEC chunks.
+
+In essence, each UDP datagram contains metadata in addition to an FEC chunk. The
+noteworthy metadata fields are the following:
 
 - Hash prefix
 - Original data object length
 - Chunk ID
 
-The *hash prefix* is a 64-bit prefix of the block hash. At first, the receivers rely on this information to organize which chunk belongs to each block. The *original data object length* is the information that allows receivers to figure out how many chunks are necessary for each block. Lastly, the *chunk ID* is an identification (a sequence number) of the chunk. 
+The *hash prefix* is a 64-bit prefix of the block hash. At first, the receivers
+rely on this information to organize which chunk belongs to each block. The
+*original data object length* is the information that allows receivers to figure
+out how many chunks are necessary for each block.  That is, it gives enough
+information to compute `x`, the number of fragments derived from the original
+block (before FEC encoding). Lastly, the *chunk ID* is the identification number
+of the chunk, which can be used to track the unique (distinct) FEC chunks
+received for each FEC-encoded block.
 
-A receiver uses the metadata fields to process an incoming UDP message as follows. First, it will check the hash prefix and verify if it still needs chunks for this block (with this hash prefix). In the positive case, it will proceed. Next, it will check if it already has the incoming chunk (with the specific chunk ID). If not, it will proceed and store the chunk. Once it has a sufficient number of chunks (based on the original object length), it will finally feed the chunks into the FEC decoder and recover the data object.
+A receiver uses the metadata fields to process an incoming UDP message as
+follows. When the first message of a block is received, the node computes the
+minimum required number of unique chunks based on the *original data object
+length* metadata field. For each subsequent FEC chunk received, it verifies
+whether it still needs chunks for the block with the given *hash prefix*. In the
+positive case, it proceeds. Next, it checks whether it already has the incoming
+chunk (with the specific *chunk ID*). If not, it stores the chunk. Finally, once
+it has a sufficient number of chunks, it feeds the chunks into the FEC decoder
+and recovers the data object.
 
 ### Interleaved Chunk Transmissions
 
-So we already know that each Bitcoin block is split into multiple FEC chunks (sometimes up to two thousand) and that each chunk is sent on a UDP packet. The next aspect to discuss is how we alternate between chunks of different blocks. The strategy differs among the streams that are sent over the Blockstream Satellite network.
+So we already know that each Bitcoin block is split into multiple FEC chunks and
+that each chunk is sent on an independent UDP packet. The next important aspect
+is how we alternate between chunks of different blocks. The strategy differs
+among the three streams that are sent over the Blockstream Satellite network.
 
-Recall that stream 2 refers to the transmission of the past 24h of blocks, and stream 3 carries the full blockchain. In both of them, we interleave (alternate in time) the chunks of several consecutive blocks. For example, consider a window of blocks of various lengths, as follows: 
+Recall that Stream 2 refers to the 96 kbps transmission containing the past 24h
+of blocks, and Stream 3 refers to the 1.5 Mbps transmission carrying the full
+blockchain. In both of them, we interleave (alternate in time) the chunks of
+several consecutive blocks. First, we group several successive blocks in a
+window of blocks, then transmit a single chunk out of each block per
+transmission turn.
 
-![block_window](uploads/da8a355db042752529fde0500b9a6f8d/block_window.png)
+For example, consider the hypothetical window of blocks that follows:
 
-The most natural approach for transmission would be to transmit block 1 first, then transmit block 2 fully, and so on. However, this is not how the bitcoin satellite transmitter works. Instead, it continuously iterates over a window of blocks while transmitting a single chunk out of each. The process becomes as follows:
+![block_window](img/block_window.png)
 
-![interleaved_tx](uploads/dd3ac9ef9ccf92a98891c22648160946/interleaved_tx.png)
+The most natural approach for transmission would be to transmit block 1
+first. Then, transmit block 2 entirely, and so on. However, this is not how the
+bitcoin satellite transmitter works. Instead, the transmitter continuously
+iterates over a window of blocks while transmitting a single chunk out of
+each. The process becomes as follows:
 
-On the first iteration, the transmission loop in this example sends one chunk from each of the seven blocks. It continues doing so until, eventually, one block gets fully transmitted. In the example, the first block to complete transmission would be block 4, which only has three chunks. As soon as a block gets fully transmitted, a new one is added to the window. As a result, the transmission window keeps moving.
+![interleaved_tx](img/interleaved_tx.png)
 
-The main motivation for such interleaved transmissions is to protect from error bursts and outages. Suppose that the transmitter sends one chunk per second and that suddenly a receiver experiences a 200-second outage.  If the sender node did not interleave the chunks, the receiver would miss 200 pieces of the same block. As a result, it could not recover the data (if the Tx node sends less than 200 redundant chunks). In contrast, in the interleaved scenario, the losses of each block are reduced and distributed among many blocks. For instance, if the window of interleaved blocks contains 200 blocks, then in a 200-second outage, each block only loses one chunk. 
+On the first iteration, the transmission loop in this example sends one chunk
+from each of the seven blocks. In the next iteration, it repeats the
+process. More generally, it continues transmitting one FEC chunk out each of
+each block in the window indefinitely. Eventually, when a block gets fully
+transmitted, the node adds a new block to the Tx block window.  Thus, the window
+keeps moving.
+
+In the example illustrated above, the first block that would complete
+transmission would be block #4, given that this is the smallest block in the
+window (it only has three chunks). Note that the FEC chunk size is fixed (of
+1152 bytes) and it is the number of chunks that varies among blocks. While tiny
+blocks can be split into very few fragments, large ones can use more than a
+thousand chunks (sometimes up to two thousand chunks).
+
+The primary motivation for the interleaved transmission approach is to protect
+from error bursts and outages of the receiving end. The benefit of doing so is
+better explained with an example.
+
+Suppose that the transmitter sends a single chunk per second. Next, suppose this
+transmitter is sending an FEC-encoded block composed of 250 FEC chunks, 50 of
+which are redundant chunks (i.e., `y=250` and `x=200`). Finally, suppose that a
+receiver suddenly experiences a complete satellite outage for 5 minutes (i.e.,
+300 seconds). If the sender node did not interleave the chunks, the receiver
+would miss 300 chunks, namely all the 250 pieces of the given block, including
+the excess 50 fragments that were meant to provide extra protection. As a
+result, the receiver would not be able to recover the referred block.
+
+Now, contrast this with the case where the transmitter alternates between chunks
+of 1000 consecutive blocks. The hypothetical transmitter that sends a single
+chunk per second would take 1000 seconds to transmit a single fragment out of
+each block in the 1000-block window. Consequently, if a receiver experiences a
+5-minute outage, it loses a single chunk out of 300 distinct blocks, rather than
+potentially 300 chunks from the same block. Finally, given that each block has
+excess chunks (the example block has 50 excess chunks), the receiver can still
+recover the data in this case. If the receiver misses one chunk of the
+hypothetical block with 50 excess chunks, there are still 49 extra chunks to
+back up the decoding process. In other words, the interleaved approach
+distributes the chunk losses among many blocks.
+
+The only drawback of the interleaved transmission approach is that it leads to
+longer intervals to transport each block over the multicast-addressed UDP
+streams. However, in the long term, the average block transmission speed is the
+equivalent. The interleaved approach takes longer to complete the transmission
+of individual blocks because many blocks are effectively transported in
+parallel.
+
+The current configuration adopted by the Blockstream Satellite transmitter nodes
+interleaves a window of 144 blocks at a time on Stream 2 and 4000 blocks at a
+time on Stream 3. The transmitters allocate 96 kbps for Stream 2, such that they
+send one UDP packet (and correspondingly 1 FEC chunk) in nearly every 100
+milliseconds. As a result, the transmitter can send one fragment out of each
+block in the 144-block interleave window in `144 * 0.1 = 14.4` seconds. For
+Stream 3, the Tx nodes allocate approximately 1.5 Mbps, such that they send one
+FEC chunk in roughly every 6.46 milliseconds. Ultimately, the Tx nodes can send
+one fragment of each block in the 4000-block interleave window within
+approximately `4000 * 6.46 = 25.8` seconds. In practice, however, because
+Streams 2 and 3 can be preempted by Stream 1 when a new block is mined, these
+speeds are slightly lower. Correspondingly, the intervals to complete each
+iteration are moderately longer.
+
+In any case, the key figure is the outage protection that each stream
+provides. The Blockstream Satellite Tx nodes send each FEC-encoded block with
+the following number of chunks:
+
+```
+y = 1.05*x + 60
+```
+
+That is, each block has at least 60 excess chunks (fixed) plus 5% excess chunks
+(variable) based on the original number `x` of fragments (before FEC encoding).
+
+Consider, for instance, the case mentioned previously of a block whose original
+uncoded size derives `x=1000` chunks. The total number of FEC chunks sent in
+this case is `y=1110`, meaning the sender adds `110` redundant fragments. Next,
+we shall use this number to compute the outage interval that the receivers can
+tolerate.
+
+We just mentioned that Stream 2 completes one iteration over the interleaved
+transmission window in nearly `14.4` seconds and Stream 3 in `25.8`
+seconds. This means that the Tx nodes send one FEC chunk out of each block in
+the interleave window during this interval. Thus, a block that tolerates 110
+chunk losses (i.e., it has 110 redundant chunks) could tolerate an outage of
+`110 * 14.4 = 1584` seconds (approx. 26 min) on Stream 2. Similarly, it could
+tolerate an outage of `110 * 25.8 = 2838` seconds (approx. 47 min) on Stream 3.
+
+The given configurations are not permanent. The Blockstream Satellite network
+can update the number of blocks that are interleaved on each window (on Streams
+2 and 3). In the future, the windows will increase to enhance the protection
+from outages. Nevertheless, the number of blocks in each window also influence
+the memory usage on the Rx end. The current configurations are a reasonable
+tradeoff between memory consumption and outage protection.
+
+Lastly, note that Stream 1 (which carries recently mined blocks) does not
+interleave chunk transmissions. The rationale is that Stream 1 focuses on
+transporting a single block (a new block in the chain) as quickly as
+possible. Thus, the interleaved transmission approach does not apply to
+it. Besides, Stream 1 benefits from extra redundancy, as explained in the next
+section, so it needs less protection that the blocks sent over Stream 2
+and 3. Furthermore, if a receiver fails to receive the new block sent over
+Stream 1, it can still get the repetition of this block sent shortly afterward
+over Stream 2.
+
+## How Bitcoin Satellite Improves Block Transmission Speeds
+
+Bitcoin Satellite provides a mechanism to speed up the transport of new blocks
+recently mined in the p2p network. The scheme comes from Bitcoin FIBRE's
+implementation and is based on the transmission of mempool transactions (txns)
+over the UDP multicast streams.
+
+Each Bitcoin block contains a series of txns. Hence, when the receiver has some
+txns of the block ahead of time, it can fill portions of the block.  In the
+context of FEC-encoded transmissions, such a receiver (possessing some txns of
+the block) would be able to fill some FEC chunks of the block before actually
+receiving the chunks.
+
+So, in essence, the Bitcoin Satellite Tx nodes continuously send the mempool
+txns that are more likely to enter new blocks (yet to be mined). More
+specifically, the Blockstream Satellite Tx nodes send 3 mempool txns per second
+over the 96 kbps stream and 10 mempool txns per second over the 1.5 Mbps
+stream. Thus, receivers worldwide continuously receive and store mempool txns,
+even if they are connected only to satellite (i.e., disconnected from the
+internet).
+
+When a new block finally arises in the p2p network, the Tx node sends two
+distinct objects: the "header" and "body" of the block. As the header, the Tx
+node sends a modified version of the
+[`cmpctblock`](https://github.com/bitcoin/bips/blob/master/bip-0152.mediawiki#cmpctblock)
+message containing the [`HeaderAndShortIDs`
+structure](https://github.com/bitcoin/bips/blob/master/bip-0152.mediawiki#headerandshortids). Subsequently,
+as the body, it sends `y` random FEC chunks corresponding to the FEC-encoded
+version of the data object containing the series of block txns.
+
+The
+[`HeaderAndShortIDs`](https://github.com/bitcoin/bips/blob/master/bip-0152.mediawiki#headerandshortids)
+structure contains the `shortids` field with the identification of each txn in
+the block. Thus, upon reception of this message, the Rx node knows all the txns
+in the block that is yet to come. Furthermore, the modified message that is
+actually sent by the Bitcoin Satellite node (called `HeaderAndLengthShortTxIDs`)
+includes the length of each txn and other auxiliary information. Consequently,
+upon reception of this message, the Rx node can determine the exact memory
+layout of the block. That is, the Rx node becomes aware of the txns and the
+space they occupy in the block.
+
+So, when the Rx node receives the `HeaderAndLengthShortTxIDs` message
+corresponding to a new block, it immediately reserves space for the block in
+memory. Subsequently, it prefills all the txns that it already has in its local
+mempool. As shown below, this implies that some FEC chunks become known in
+advance. The remaining FEC chunks containing parts of txns that are not
+available locally yet become erasures. In the end, when the Rx node starts to
+receive the "body" object (sent after the "header") it may already know most of
+the block, and it could be waiting for only a few remaining FEC chunks.
+
+![txn_to_chunk_mapping](img/txn_to_chunk_mapping.png)
+
+Finally, recall that the erasure coding FEC mechanism has this special property
+that it can recover the original data out of any set of `x` unique FEC-coded
+chunks. Since the Tx node sends FEC chunks with random FEC IDs, it becomes very
+likely that every incoming chunk is a unique (new) chunk to the Rx node. In the
+end, if the receiver prefills `z` FEC chunks based on the local txns, only `x-z`
+FEC chunks remain as erasures. Thus, the Rx node only needs to acquire `x-z`
+chunks to complete the FEC decoding. This mechanism provides a substantial
+reduction in the overall block transport latency.
+
+Suppose, for instance, the case of a block with `x=1000` chunks (again, sent
+with `y=1110` FEC chunks). If the Rx node can prefill `z=950` chunks out of
+`x=1000`, it only needs to receive `50` remaining chunks. Recall the case of the
+1.5 Mbps stream sent over the Blockstream Satellite network, with one FEC chunk
+sent every 6.46 milliseconds. In this stream, the latency that the Rx node
+experiences to recover the full block reduces from `1110 * 6.46 = 7.17` seconds
+to `50 * 6.46 = 0.323` seconds (323 milliseconds). The reduction is even more
+significant over the slower (96 kbps) stream.
+
+## Compressed Transactions
+
+Another important feature of Bitcoin Satellite is that it uses a more efficient
+representation of txns with compression. The Bitcoin Satellite Tx nodes send
+FEC-encoded blocks with compressed txns. The Bitcoin Satellite Rx nodes, in
+turn, decompress the txns after the decoding a FEC block. Most txns are
+compressed by around 20%, which results in significant savings on data
+transmissions.
+
+## Monitoring the FEC decoding process
+
+Bitcoin Satellite has an RPC command called `getchunkstats` that provides
+information regarding FEC decoding. You can run it like so:
+
+```
+bitcoin-cli getchunkstats
+```
+
+The result of this command could contain only the number of blocks that are
+being received in parallel, with the corresponding number of chunks, as follows:
+```
+{
+  "n_blks": 322,
+  "n_chunks": 104637
+}
+```
 
 
+Alternatively, when the heights of the blocks are already known, the command
+returns also progress information concerning the block with minimum and maximum
+heights among the blocks being received (whose heights are known), as follows:
 
+```
+{
+  "min_blk": {
+    "height": 640064,
+    "header_chunks": "22 / 22",
+    "body_chunks": "251 / 930",
+    "progress": "28.68%"
+  },
+  "max_blk": {
+    "height": 640067,
+    "header_chunks": "19 / 19",
+    "body_chunks": "706 / 938",
+    "progress": "75.76%"
+  },
+  "n_blks": 1650,
+  "n_chunks": 623947
+}
+```
+
+However, note that the Rx node first needs to decode the header message (with
+the `HeaderAndLengthShortTxIDs` structure) to become aware of the incoming
+block's height. Furthermore, to optimize the memory usage, most header objects
+are not decoded until the body is fully decodable too. As a result, in most
+cases, `bitcoin-cli getchunkstats` returns only the former result, with the
+number of blocks chunks only.
+
+An alternative view can be obtained by running `getchunkstats` with argument
+`0`, as follows:
+
+```
+bitcoin-cli getchunkstats 0
+```
+
+This command returns information from all the FEC-encoded blocks that are
+currently partially received.
+
+```
+{
+  "0035f332c7544c4d": {
+    "header_chunks": "9 / 14",
+    "body_chunks": "599 / 835",
+    "progress": "71.61%"
+  },
+  "00418a9a3d82cde8": {
+    "header_chunks": "19 / 20",
+    "body_chunks": "498 / 812",
+    "progress": "62.14%"
+  },
+  "00773ee8aee3efa6": {
+    "header_chunks": "0 / 0",
+    "body_chunks": "268 / 483",
+    "progress": "0%"
+  },
+  ...
+```
+
+The key of each entry corresponds to the 64-bit prefix of the block hash. Each
+entry shows the number of chunks received for the header and the body FEC
+objects. When the node has not received any chunk of the header or body of a
+block, the returned count remains `0 / 0` (because the total number is still
+unknown). The progress percentage is determined based on header and body chunks.
+
+## Monitoring the Txn Hit Ratio
+
+To assess the speed or latency improvement on the reception of new blocks
+[explained earlier](#how-bitcoin-satellite-improves-block-transmission-speeds),
+one can verify the number of txns that are already available locally (in the
+mempool) when a new block comes. This is the so-called *txn hit ratio*, namely
+the number of txns already available locally, divided by the total number of
+txns in the block. A similar metric is the *FEC chunk hit ratio*, which is the
+number of FEC chunks prefilled based on local txns divided by the total number
+of FEC chunks of the block. The higher these ratios, the better. A 100% FEC
+chunk hit ratio would yield an immediate FEC decoding upon reception of the
+block header message.
+
+To monitor these ratios, you can run `bitcoind` with option `-debug=fec`, or add
+this option to your `bitcoin.conf`, or even enable it in runtime by running the
+following RPC command:
+
+```
+bitcoin-cli logging \[\"fec\"\]
+```
+
+Subsequently, you can monitor the logs at `debug.log` in your data directory (by
+default `~/.bitcoin`). When a new block comes (i.e., near `UpdateTip: new best=`
+logs on `debug.log`), you see logs such as the following, with varying txn hit
+ratios:
+
+```
+UDP: Block 0000000000000000001050d8363902330a6a74c6b496cd8f8a23b3ea227e51f3 - Txns available: 1157/1165  Txn hit ratio: 0.993133
+UDP: Block 0000000000000000001050d8363902330a6a74c6b496cd8f8a23b3ea227e51f3 - Chunk hit ratio: 0.962687
+```
+
+In this example, 1157 out of a total of 1165 txns were already available when
+the new block came. Thus, the txn hit ratio was of 0.993133 and the
+corresponding FEC chunk hit ratio was of 0.962687. This is a very good result,
+but not always achievable. If you are receiving the full 1.6 Mbps over
+satellite, the chances of higher ratios are higher. In contrast, if you are
+receiving only the 96 kbps stream, you can expect lower hit ratios.
