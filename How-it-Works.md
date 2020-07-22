@@ -66,7 +66,7 @@ there are lots of errors or missing pieces.
 
 In general, an FEC mechanism works as follows:
 
-![fec_mechanism](img/fec_mechanism.png)
+![General operation of FEC encoders and decoders.](img/fec_mechanism.png)
 
 That is, the sender applies the FEC encoding, and the receiving end executes the
 decoding step.
@@ -79,12 +79,12 @@ received with missing pieces, rather than data acquired with errors. For
 example, suppose the original data can be split into several chunks of equal
 size, as follows:
 
-![data_chunks](img/data_chunks.png)
+![Example of data object split into equal-sized chunks.](img/data_chunks.png)
 
 Next, suppose that all chunks are sent over a satellite link, but the receiver
 only gets some of them:
 
-![erasures](img/erasures.png)
+![Erasures: missing chunks of data.](img/erasures.png)
 
 That is, in this example, the receiver misses chunks 3 and 4.
 
@@ -98,7 +98,7 @@ loss of some chunks. As long as the receiver gets enough chunks, it can still
 recover the original data. Thus, the FEC mechanism becomes as in the following
 illustration:
 
-![erasure_fec_mechanism](img/erasure_fec_mechanism.png)
+![General operation of an erasure coding FEC mechanism.](img/erasure_fec_mechanism.png)
 
 You can think that one way to accomplish the same thing would be to transmit the
 original data chunks repeatedly. For example, instead of sending them only once,
@@ -112,7 +112,7 @@ example where chunks 3 and 4 out of five fragments were missing on
 reception. However, suppose that the receiver, now featuring an FEC mechanism,
 does lose chunks 3 and 4, but receives two extra (redundant) chunks, like so:
 
-![erasures_plus_redundancy](img/erasures_plus_redundancy.png)
+![Reception of redundant FEC chunks.](img/erasures_plus_redundancy.png)
 
 In this example, a well designed FEC mechanism can recover the original data
 based on the received set of five distinct chunks (chunks 1, 2, 5, 6, and 7),
@@ -177,7 +177,7 @@ propagated, and while waiting for the next block, the transmitters distribute
 the satellite link capacity among the streams 2 and 3. Thus, conceptually, the
 multiplexing of streams over time looks as follows:
 
-![sat_streams_multiplexing](img/sat_streams_multiplexing.png)
+![Time multiplexing of Blockstream Satellite streams.](img/sat_streams_multiplexing.png)
 
 where it should be noted that Stream 1 only runs when there is a new block to
 send and then sleeps until the next block.
@@ -347,7 +347,7 @@ of each block per transmission turn.
 
 For example, consider the hypothetical window of blocks that follows:
 
-![block_window](img/block_window.png)
+![Hypothetical window of blocks.](img/block_window.png)
 
 The most natural approach for transmission would be to transmit Block 1
 first. Then, transmit Block 2 entirely, and so on. However, this is not how the
@@ -355,7 +355,7 @@ bitcoin satellite transmitter works. Instead, the transmitter continuously
 iterates over a window of blocks while transmitting a single chunk out of
 each. The process becomes as follows:
 
-![interleaved_tx](img/interleaved_tx.png)
+![Time-interleaved transmission of FEC chunks from a window of blocks.](img/interleaved_tx.png)
 
 On the first iteration, the transmission loop in this example sends one chunk
 from each of the seven blocks. In the next iteration, it repeats the
@@ -568,7 +568,7 @@ the Rx node starts to receive the "body" object (sent after the "header") it may
 already know most of the block, and it could be waiting for only a few remaining
 FEC chunks.
 
-![txn_to_chunk_mapping](img/txn_to_chunk_mapping.png)
+![Pre-filling of FEC chunks based on txns available on the local mempool.](img/txn_to_chunk_mapping.png)
 
 Finally, recall that the [erasure coding FEC mechanism](#erasure-fec-coding) has
 this special property that it can recover the original data out of any set of
