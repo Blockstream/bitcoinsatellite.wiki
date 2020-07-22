@@ -16,6 +16,7 @@
         - [Interleaved Chunk Transmissions](#interleaved-chunk-transmissions)
         - [FEC Overhead and Protection from Satellite Outages](#fec-overhead-and-protection-from-satellite-outages)
         - [Out-of-order Block Processing](#out-of-order-block-processing)
+    - [Data Structures Used to Transport Blocks over Bitcoin Satellite](#data-structures-used-to-transport-blocks-over-bitcoin-satellite)
     - [How Bitcoin Satellite Improves Block Transmission Speeds](#how-bitcoin-satellite-improves-block-transmission-speeds)
     - [Compressed Transactions](#compressed-transactions)
     - [Monitoring a Bitcoin Satellite Rx Node](#monitoring-a-bitcoin-satellite-rx-node)
@@ -158,8 +159,11 @@ multicast listener claiming interest on a specific destination address.
 
 ## Satellite Transmissions
 
-Next, we shall discuss the data that the Blockstream Satellite network
-broadcasts worldwide using the Bitcoin Satellite application.
+Next, we discuss the Blockstream Satellite transmissions that originate from the
+Bitcoin Satellite application. We shall distinguish the transmissions in terms
+of *streams* and *channels*. The term *stream* refers to a continuous sequence
+of multicast-addressed UDP packets. In contrast, a *channel* represents a
+one-way communication link between a Tx node and an Rx node.
 
 The Blockstream Satellite network continuously broadcasts three independent
 streams:
@@ -169,13 +173,18 @@ peer-to-peer (p2p) Bitcoin network.
 - **Stream 2**: The past 24h of blocks (past 144 blocks on average).
 - **Stream 3**: The full blockchain.
 
+The three streams are sent through two channels:
+
+- **Channel 1**: 96 kbps link carrying Streams 1 and 2.
+- **Channel 2**: 1.5 Mbps link carrying Streams 1 and 3.
+
 **Stream 1** allows bitcoin satellite receiver (Rx) nodes to stay in sync with
 the blockchain in real-time. As soon as a new block is mined, this block gets
 propagated over the satellite network. The satellite Tx nodes maintained by
-Blockstream use the full capacity of the satellite links (currently of ~1.6
-Mbps) to transmit new blocks once they arise. Once a new block is fully
-propagated, and while waiting for the next block, the transmitters distribute
-the satellite link capacity among the streams 2 and 3. Thus, conceptually, the
+Blockstream use the full capacity of the satellite links (i.e., both channels)
+to transmit new blocks once they arise. Once a new block is fully propagated,
+and while waiting for the next block, the transmitters distribute the satellite
+link capacity (the channels) among the streams 2 and 3. Thus, conceptually, the
 multiplexing of streams over time looks as follows:
 
 ![Time multiplexing of Blockstream Satellite streams.](img/sat_streams_multiplexing.png)
@@ -188,17 +197,23 @@ temporary reception outages. A satellite receiver can experience complete
 interruptions or significant reception failures due to weather conditions
 (primarily under heavy rain). Stream 2 repeats the recently mined blocks and the
 past 24h of blocks, such that even if the receiver misses a block on Stream 1,
-it can still get its repetition on Stream 2. The satellite network allocates 96
-kbps for Stream 2. Compared to the full satellite capacity (~1.6 Mbps), this
-stream runs at a relatively low bit rate. However, this rate is enough to
-achieve the repetition of the past 24h of blocks in less than 24h.
+it can still get its repetition on Stream 2.
+
+The satellite network sends Stream 2 through Channel 1. Hence, it allocates up
+to 96 kbps for Stream 2. Compared to the full satellite capacity (currently of
+~1.6 Mbps), this stream runs at a relatively low bit rate. However, this rate is
+enough to achieve the repetition of the past 24h of blocks in less than 24h.
 
 **Stream 3** continuously propagates the entire blockchain. One could set up a
 fresh new Bitcoin node attached to a satellite receiver and still achieve the
-full sync by receiving only from the Blockstream Satellite network (disconnected
-from the internet). The network allocates approximately 1.5 Mbps to this
-stream. As a result, the complete sync can be accomplished in slightly more than
-20 days.
+full sync (i.e., the [initial block
+download](https://bitcoin.org/en/full-node#initial-block-downloadibd)) by
+receiving only from the Blockstream Satellite network while disconnected from
+the internet.
+
+The network sends Stream 3 over Channel 2. Hence, it allocates up to
+approximately 1.5 Mbps to Stream 3. As a result, the complete sync can be
+accomplished in slightly more than 20 days.
 
 The Blockstream Satellite transmitter nodes (maintained by Blockstream) generate
 the three referred streams using only two instances of option `-udpmulticasttx`
@@ -207,23 +222,21 @@ always transmits newly mined blocks. Hence, there is no need to set up a
 dedicated `-udpmulticasttx` instance just for Stream 1. The first
 `-udpmulticasttx` instance of the transmitter nodes runs Stream 2 and
 contributes to Stream 1. Similarly, the second `-udpmulticasttx` instance runs
-Stream 3 and part of Stream 1.
+Stream 3 and part of Stream 1. Effectively, each `-udpmulticasttx` instance
+feeds an independent channel.
 
-The traffic generated by the two `-udpmulticasttx` instances is sent over the
-Blockstream Satellite network with noteworthy differences.  The
-multicast-addressed UDP stream originating from the first `-udpmulticasttx`
-instance (Stream 2 and part of Stream 1) has low throughput and is carried on a
+The two Blockstream Satellite channels have noteworthy differences. Channel 1
+(carrying Stream 2 and part of Stream 1) has low throughput and is carried on a
 modulation scheme that can be received even under poor weather conditions (refer
 to the [satellite receiver
 documentation](https://github.com/Blockstream/satellite/blob/master/doc/antenna-pointing.md#optimize-the-snr)). In
-contrast, the satellite transmissions originating from the second
-`-udpmulticasttx` instance (Stream 3 and part of Stream 1) are sent with
-substantially higher throughput, but on a modulation scheme that requires
-considerably better signal quality on the receiving end. In the end, as
-mentioned in the [receiver
+contrast, Channel 2 (carrying Stream 3 and part of Stream 1) has substantially
+higher throughput, but goes on a modulation scheme that requires considerably
+better signal quality on the receiving end. In the end, as mentioned in the
+[receiver
 documentation](https://github.com/Blockstream/satellite/blob/master/doc/hardware.md#satellite-dish),
-Stream 3 (for full blockchain sync) may not be received at all times, and it
-generally requires better receiver hardware.
+Channel 2 may not be received at all times, and it generally requires better
+receiver hardware.
 
 ## Satellite Reception
 
@@ -339,12 +352,12 @@ different blocks. The strategy differs among the [three
 streams](#satellite-transmissions) that are sent over the Blockstream Satellite
 network.
 
-Recall that Stream 2 refers to the 96 kbps transmission containing the past 24h
-of blocks, and Stream 3 refers to the 1.5 Mbps transmission carrying the full
-blockchain. In both of them, the Tx node interleaves (alternates in time) the
-chunks of several consecutive blocks. First, the Tx node groups several
-successive blocks in a window of blocks. Then, it transmits a single chunk out
-of each block per transmission turn.
+Recall that Stream 2 refers to the transmission containing the past 24h of
+blocks, and Stream 3 refers to the transmission carrying the full blockchain. In
+both of them, the Tx node interleaves (alternates in time) the chunks of several
+consecutive blocks. First, the Tx node groups several successive blocks in a
+window of blocks. Then, it transmits a single chunk out of each block per
+transmission turn.
 
 For example, consider the hypothetical window of blocks that follows:
 
@@ -407,13 +420,14 @@ parallel.
 The current configuration adopted by the Blockstream Satellite transmitter nodes
 interleaves a window of 144 blocks at a time on [Stream
 2](#satellite-transmissions) and 4000 blocks at a time on [Stream
-3](#satellite-transmissions). The transmitters allocate 96 kbps for Stream 2,
-such that they send one UDP packet (and correspondingly one FEC chunk) in nearly
-every 100 milliseconds. As a result, the transmitter can send one fragment out
-of each block in the 144-block interleave window in `144 * 0.1 = 14.4`
-seconds. For Stream 3, the Tx nodes allocate approximately 1.5 Mbps, such that
-they send one FEC chunk in roughly every 6.46 milliseconds. Ultimately, the Tx
-nodes can send one fragment of each block in the 4000-block interleave window
+3](#satellite-transmissions). The transmitters allocate 96 kbps for Stream 2 (on
+[Channel 1](#satellite-transmissions)), such that they send one UDP packet (and
+correspondingly one FEC chunk) in nearly every 100 milliseconds. As a result,
+the transmitter can send one fragment out of each block in the 144-block
+interleave window in `144 * 0.1 = 14.4` seconds. For Stream 3, the Tx nodes
+allocate approximately 1.5 Mbps (on [Channel 2](#satellite-transmissions)), such
+that they send one FEC chunk in roughly every 6.46 milliseconds. Ultimately, the
+Tx nodes can send one fragment of each block in the 4000-block interleave window
 within approximately `4000 * 6.46 = 25.8` seconds.
 
 The table that follows summarizes the given numbers. Note the *window length*
@@ -421,7 +435,7 @@ refers to the window of blocks whose chunks are interleaved in time. The *window
 cycle* refers to the time it takes to complete the transmission of a single
 chunk out of all blocks in the window.
 
-| Stream   | Bitrate           | Chunk Interval  | Window Length | Window Cycle | Time to Complete a 1000-chunk Block |
+| Stream   | Peak Bitrate      | Chunk Interval  | Window Length | Window Cycle | Time to Complete a 1000-chunk Block |
 |----------|-------------------|-----------------|---------------|--------------|-------------------------------------|
 | 2        | 96 kbps           | 100 ms          | 144 blocks    | 14.4 secs    | 4h and 2 min                        |
 | 3        | 1.5 Mbps          | 6.46 ms         | 4000 blocks   | 25.8 secs    | 7h and 10 min                       |
@@ -540,6 +554,55 @@ subsequent blocks (to be placed on top of this block) are available on the OOOB
 database. When they are available, the Bitcoin Satellite Rx node will process
 these succeeding blocks immediately.
 
+## Data Structures Used to Transport Blocks over Bitcoin Satellite
+
+Before proceeding to the next topic, it is worth clarifying the data structures
+that the Bitcoin Stellite Tx nodes send over multicast-addressed UDP streams.
+For each block, the Tx node sends two distinct data structures (interchangeably
+called *data objects*): the *header* and the *body* of a block. The Tx node
+always transmits the header object first, then sends the body object. The two
+objects are FEC-encoded separately. Correspondingly, the Rx node decodes the two
+objects independently.
+
+The header object is a structure that contains the ordinary [block
+header](https://en.bitcoin.it/wiki/Block_hashing_algorithm), as well as
+auxiliary information. More specifically, the header consists of a modified
+version of the
+[`cmpctblock`](https://github.com/bitcoin/bips/blob/master/bip-0152.mediawiki#cmpctblock)
+message containing the [`HeaderAndShortIDs`
+structure](https://github.com/bitcoin/bips/blob/master/bip-0152.mediawiki#headerandshortids). The
+modified version is called `HeaderAndLengthShortTxIDs`.
+
+Among other information, the [`HeaderAndShortIDs`
+structure](https://github.com/bitcoin/bips/blob/master/bip-0152.mediawiki#headerandshortids)
+has a field called `shortids`, which contains the [short transactions
+IDs](https://en.bitcoin.it/wiki/Protocol_documentation#Short_transaction_ID) of
+each transaction (txn) in the block. The modified message sent by the Bitcoin
+Satellite Tx node (again, called `HeaderAndLengthShortTxIDs`) has the same
+information and more. The noteworthy additional information is the field named
+`txlens`, which consists of a list with the length of each txn in the
+block. Thus, upon reception of the *header* message (containing the
+`HeaderAndLengthShortTxIDs` structure), the Rx node becomes aware of both the ID
+and length of each txn in the block that is yet to come.
+
+The *body message* contains the actual txns of the block, i.e., the
+`transactions` list from the [regular block
+structure](https://en.bitcoin.it/wiki/Block). The entire list of txns is deemed
+a single data object and split into multiple (up to thousands) of chunks. Then,
+as [mentioned earlier](#fec-chunk-generation-and-decoding), the FEC encoder
+post-processes all chunks and generates extra (redundant) chunks. In the end,
+the body message is composed of `y` FEC chunks, with randomly defined chunk IDs.
+
+The processing sequence on the Rx node is as follows. For each block, the node
+starts by receiving the *header FEC chunks*. Once it has enough header chunks,
+it decodes the header object. Then, with the header information (just decoded),
+the node can prepare the block that is yet to come. With the header information,
+it already knows the block header, the exact txns in the block, and their
+lengths. Subsequently, the node receives the *body FEC chunks*. Once it has
+enough body chunks, it decodes the body message. At this point, the node
+completes the block information and processes the block as usual through Bitcoin
+Core mechanisms.
+
 ## How Bitcoin Satellite Improves Block Transmission Speeds
 
 Bitcoin Satellite provides a mechanism to speed up the transport of new blocks
@@ -551,47 +614,40 @@ transactions (txns) over the UDP multicast streams.
 Each Bitcoin block contains a series of txns. Hence, when the receiver has some
 txns of the block ahead of time, it can fill portions of the block.  In the
 context of FEC-encoded transmissions, such a receiver (possessing some txns of
-the block) would be able to fill some FEC chunks of the block before actually
-receiving the chunks.
+the block) would be able to fill some FEC chunks of the block [*body
+object*](#data-structures-used-to-transport-blocks-over-bitcoin-satellite)
+before actually receiving the chunks.
 
 So, in essence, the Bitcoin Satellite Tx nodes continuously send the mempool
 txns that are more likely to enter new blocks (yet to be mined). More
-specifically, the Blockstream Satellite Tx nodes send 3 mempool txns per second
-over the 96 kbps stream and 10 mempool txns per second over the 1.5 Mbps
-stream. Thus, satellite receivers worldwide continuously receive and store
-mempool txns, even if they are connected only to satellite (i.e., disconnected
-from the internet).
+specifically, as summarized in the table below, the Blockstream Satellite Tx
+nodes send 3 mempool txns per second over [Channel 1](#satellite-transmissions)
+and 10 mempool txns per second over [Channel 2](#satellite-transmissions). Thus,
+satellite receivers worldwide continuously receive and store mempool txns, even
+if they are connected only via satellite (i.e., disconnected from the internet).
 
-When a new block finally arises in the p2p network, the Tx node sends two
-distinct objects: the "header" and "body" of the block. As the header, the Tx
-node sends a modified version of the
-[`cmpctblock`](https://github.com/bitcoin/bips/blob/master/bip-0152.mediawiki#cmpctblock)
-message containing the [`HeaderAndShortIDs`
-structure](https://github.com/bitcoin/bips/blob/master/bip-0152.mediawiki#headerandshortids). Subsequently,
-as the body, it sends `y` random FEC chunks corresponding to the FEC-encoded
-version of the data object containing the series of block txns.
+| UDP Multicast Tx Channel | Txns per Second |
+|--------------------------|-----------------|
+| Channel 1 (96 kbps)      | 3               |
+| Channel 2 (1.5 Mbps)     | 10              |
 
-The
-[`HeaderAndShortIDs`](https://github.com/bitcoin/bips/blob/master/bip-0152.mediawiki#headerandshortids)
-structure contains the `shortids` field with the identification of each txn in
-the block. Thus, upon reception of this message, the Rx node knows all the txns
-in the block that is yet to come (in the *body object*, sent after the *header
-object*). Furthermore, the modified message that is actually sent by the Bitcoin
-Satellite node (called `HeaderAndLengthShortTxIDs`) includes the length of each
-txn and other auxiliary information. Consequently, upon reception of this
-message, the Rx node can determine the exact memory layout of the block. That
-is, the Rx node becomes aware of the txns and the space they occupy in the
-block.
+When a new block finally arises in the p2p network, the Tx node starts by
+transmitting the [*header
+object*](#data-structures-used-to-transport-blocks-over-bitcoin-satellite) of
+this new block over [Stream 1](#satellite-transmissions). Once an Rx receives
+and decodes the header object (containing the `HeaderAndLengthShortTxIDs`
+structure), it can determine the exact memory layout of the block. That is, the
+Rx node becomes aware of the txns and the space they occupy in the block.
 
-So, when the Rx node receives the `HeaderAndLengthShortTxIDs` message
-corresponding to a new block, it immediately reserves space for the block in
-memory. Subsequently, it prefills all the txns that it already has in its local
-mempool. As shown below, this implies that some FEC chunks become known in
-advance. The remaining FEC chunks containing parts of txns that are not
-available locally yet become [erasures](#erasure-fec-coding). In the end, when
-the Rx node starts to receive the "body" object (sent after the "header") it may
-already know most of the block, and it could be waiting for only a few remaining
-FEC chunks.
+So, when the Rx node receives and decodes the *header object* corresponding to a
+new block, it immediately reserves memory space for the block *body object*
+(containing the actual txns). Subsequently, it prefills all the txns that it
+already has in its local mempool. As shown below, this implies that some body
+FEC chunks become known in advance. The remaining FEC chunks containing parts of
+txns that are not available locally yet become
+[erasures](#erasure-fec-coding). In the end, when the Tx node starts to transmit
+the body object (sent after the header), The Rx node may already know most of it
+already. In this case, the Rx node only waits for a few remaining FEC chunks.
 
 ![Pre-filling of FEC chunks based on txns available on the local mempool.](img/txn_to_chunk_mapping.png)
 
@@ -616,11 +672,12 @@ chunks. For `z > 0`, this is a greater number of extra chunks.
 Suppose, for instance, the case of a block with `x=1000` chunks (again, sent
 with `y=1110` FEC chunks). If the Rx node can prefill `z=950` chunks out of
 `x=1000`, it only needs to receive `50` remaining chunks. Recall the case of the
-1.5 Mbps stream sent over the Blockstream Satellite network, with one FEC chunk
-sent every 6.46 milliseconds. In this stream, the latency that the Rx node
-experiences to recover the full block reduces from `1110 * 6.46 = 7.17` seconds
-to `50 * 6.46 = 0.323` seconds (323 milliseconds). The reduction is even more
-significant over the slower (96 kbps) stream.
+1.5 Mbps channel of the Blockstream Satellite network ([Channel
+2](#satellite-transmissions)), which can transport one FEC chunk every 6.46
+milliseconds. Through this channel, the latency that the Rx node experiences to
+recover the full block reduces from `1110 * 6.46 = 7.17` seconds to `50 * 6.46 =
+0.323` seconds (323 milliseconds). The latency reduction is even more
+significant over [Channel 1](#satellite-transmissions) (with 96 kbps).
 
 ## Compressed Transactions
 
@@ -684,12 +741,12 @@ heights among the blocks being received (whose heights are known), as follows:
 ```
 
 However, note that the Rx node first needs to decode the [header
-message](#how-bitcoin-satellite-improves-block-transmission-speeds) (with the
-`HeaderAndLengthShortTxIDs` structure) to become aware of the incoming block's
-height. Furthermore, to optimize memory usage, most header objects are not
-decoded until the body is fully decodable too. As a result, in most cases, the
-call to `bitcoin-cli getchunkstats` returns only the former result, containing
-only the number of blocks and chunks.
+object](#data-structures-used-to-transport-blocks-over-bitcoin-satellite) (with
+the `HeaderAndLengthShortTxIDs` structure) to become aware of the incoming
+block's height. Furthermore, to optimize memory usage, most header objects are
+not decoded until the body is fully decodable too. As a result, in most cases,
+the call to `bitcoin-cli getchunkstats` returns only the former result,
+containing only the number of blocks and chunks.
 
 An alternative view can be obtained by running `getchunkstats` with argument
 `0`, as follows:
@@ -723,11 +780,11 @@ currently partially received.
 
 The key of each entry corresponds to the 64-bit prefix of the block hash. Each
 entry shows the number of chunks received for the [*header* and the *body* FEC
-objects](#how-bitcoin-satellite-improves-block-transmission-speeds). When the
-node has not received any chunk of the header or body of a block, the returned
-count remains `0 / 0`, because the total number of chunks of the object is still
-unknown. The progress percentage is determined based on both header and body
-chunks.
+objects](#data-structures-used-to-transport-blocks-over-bitcoin-satellite). When
+the node has not received any chunk of the header or body of a block, the
+returned count remains `0 / 0`, because the total number of chunks of the object
+is still unknown. The progress percentage is determined based on both header and
+body chunks.
 
 ### Monitoring the Txn Hit Ratio
 
