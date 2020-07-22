@@ -14,6 +14,7 @@
         - [FEC Chunk Generation and Decoding](#fec-chunk-generation-and-decoding)
         - [FEC Chunk Encapsulation and Tracking](#fec-chunk-encapsulation-and-tracking)
         - [Interleaved Chunk Transmissions](#interleaved-chunk-transmissions)
+        - [FEC Overhead and Protection from Satellite Outages](#fec-overhead-and-protection-from-satellite-outages)
         - [Out-of-order Block Processing](#out-of-order-block-processing)
     - [How Bitcoin Satellite Improves Block Transmission Speeds](#how-bitcoin-satellite-improves-block-transmission-speeds)
     - [Compressed Transactions](#compressed-transactions)
@@ -340,7 +341,7 @@ network.
 
 Recall that Stream 2 refers to the 96 kbps transmission containing the past 24h
 of blocks, and Stream 3 refers to the 1.5 Mbps transmission carrying the full
-blockchain. In both of them, the Tx node interleaves (alternate in time) the
+blockchain. In both of them, the Tx node interleaves (alternates in time) the
 chunks of several consecutive blocks. First, the Tx node groups several
 successive blocks in a window of blocks. Then, it transmits a single chunk out
 of each block per transmission turn.
@@ -351,7 +352,7 @@ For example, consider the hypothetical window of blocks that follows:
 
 The most natural approach for transmission would be to transmit Block 1
 first. Then, transmit Block 2 entirely, and so on. However, this is not how the
-bitcoin satellite transmitter works. Instead, the transmitter continuously
+Bitcoin Satellite transmitter works. Instead, the transmitter continuously
 iterates over a window of blocks while transmitting a single chunk out of
 each. The process becomes as follows:
 
@@ -413,14 +414,38 @@ of each block in the 144-block interleave window in `144 * 0.1 = 14.4`
 seconds. For Stream 3, the Tx nodes allocate approximately 1.5 Mbps, such that
 they send one FEC chunk in roughly every 6.46 milliseconds. Ultimately, the Tx
 nodes can send one fragment of each block in the 4000-block interleave window
-within approximately `4000 * 6.46 = 25.8` seconds. In practice, however, because
-Streams 2 and 3 can be preempted by [Stream 1](#satellite-transmissions) when a
-new block is mined, these speeds are slightly lower. Correspondingly, the
-intervals to complete each iteration are moderately longer.
+within approximately `4000 * 6.46 = 25.8` seconds.
 
-In any case, the key figure is the outage protection that each stream
-provides. The Blockstream Satellite Tx nodes send each FEC-encoded block with
-the following number of chunks:
+The table that follows summarizes the given numbers. Note the *window length*
+refers to the window of blocks whose chunks are interleaved in time. The *window
+cycle* refers to the time it takes to complete the transmission of a single
+chunk out of all blocks in the window.
+
+| Stream   | Bitrate           | Chunk Interval  | Window Length | Window Cycle | Time to Complete a 1000-chunk Block |
+|----------|-------------------|-----------------|---------------|--------------|-------------------------------------|
+| 2        | 96 kbps           | 100 ms          | 144 blocks    | 14.4 secs    | 4h and 2 min                        |
+| 3        | 1.5 Mbps          | 6.46 ms         | 4000 blocks   | 25.8 secs    | 7h and 10 min                       |
+
+The above table also includes the transmission duration of a hypothetical block
+composed of 1000 FEC chunks. Since the Tx node transmits a single chunk (out of
+many blocks) per *window cycle*, the time it takes to complete a 1000 chunk
+block is given by `1000 * window_cycle`.
+
+More importantly, note that a block can take hours to complete. Besides, note
+that the bitrates allocated to Stream 2 and 3 are not exclusive to them. Both
+streams share their bitrates with [Stream 1](#satellite-transmissions). In other
+words, both Streams 2 and 3 can be preempted by Stream 1 when a new block is
+mined. In the end, the window cycle duration and the corresponding block
+transmissions are even longer in practice. The actual window cycle and block
+transmission duration are variable over time, as they depend on the variable
+length of each new block arising within Stream 1.
+
+
+### FEC Overhead and Protection from Satellite Outages
+
+The key figure to extract from the FEC chunk interleaving configuration is the
+outage protection that each stream provides. The Blockstream Satellite Tx nodes
+send each FEC-encoded block with the following number of chunks:
 
 ```
 y = 1.05*x + 60
@@ -442,8 +467,8 @@ the interleave window during this interval. Thus, a block that tolerates 110
 chunk losses (i.e., it has 110 redundant chunks) could tolerate an outage
 interval of `110 * 14.4 = 1584` seconds (approx. 26 min) on Stream 2. Similarly,
 it could tolerate an outage of `110 * 25.8 = 2838` seconds (approx. 47 min) on
-Stream 3. Other blocks with different values of `y` tolerate different outage
-intervals proportionally to their sizes.
+Stream 3. Other blocks of distinct lengths (i.e., with different values of `y`)
+tolerate different outage intervals proportionally to their sizes.
 
 The given configurations are not permanent. The Blockstream Satellite network
 can update the number of blocks that are interleaved on each window (on Streams
@@ -463,8 +488,8 @@ get the repetition of this block sent shortly afterward over Stream 2.
 
 ### Out-of-order Block Processing
 
-Another essential feature of Bitcoin Satellite is the processing of blocks
-received out of order. All blocks in the
+Another essential element for achieving a reliable transport of blocks over
+Bitcoin Satellite is the processing of out-of-order blocks. All blocks in the
 [blockchain](https://en.bitcoin.it/wiki/Block_chain) have a number since the
 [Genesis block](https://en.bitcoin.it/wiki/Genesis_block). This number is the
 so-called [block height](https://developer.bitcoin.org/glossary.html). A block
