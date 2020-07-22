@@ -22,6 +22,7 @@
     - [Monitoring a Bitcoin Satellite Rx Node](#monitoring-a-bitcoin-satellite-rx-node)
         - [Monitoring the FEC decoding process](#monitoring-the-fec-decoding-process)
         - [Monitoring the Txn Hit Ratio](#monitoring-the-txn-hit-ratio)
+        - [Observing Out-of-Order Block Receptions](#observing-out-of-order-block-receptions)
 
 <!-- markdown-toc end -->
 
@@ -823,3 +824,28 @@ corresponding FEC chunk hit ratio was of `0.962687`. This is a very good result,
 but not always achievable. If you are receiving the full 1.6 Mbps over
 satellite, the chances of higher ratios are higher. In contrast, if you are
 receiving only the 96 kbps stream, you can expect lower hit ratios.
+
+
+### Observing Out-of-Order Block Receptions
+
+As [explained earlier](#out-of-order-block-processing), Bitcoin Satellite deals
+with blocks received out-of-order. You can monitor such out-of-order occurrences
+by observing the logs at `debug.log` in your data directory (by default
+`~/.bitcoin`). When the node processes blocks out of order, it prints logs such
+as the following:
+
+```
+ERROR: AcceptBlockHeader: prev block not found
+ERROR: ProcessNewBlock: AcceptBlock FAILED (prev-blk-not-found (code 0))
+UDP: Failed to decode block [block hash]
+Adding block [block hash] (height [block height]) to out-of-order disk cache
+```
+
+Later on, once the missing block comes, the out-of-order blocks (OOOBs) are
+popped from the [OOOB database](#out-of-order-block-processing) and
+processed. When this happens, the node prints logs such as the following:
+
+```
+UpdateTip: new best=[block hash] height=[block height] ...
+Accepting deferred block [block hash] from out-of-order disk cache
+```
