@@ -1,20 +1,26 @@
+# Bitcoin Satellite
+
 <!-- markdown-toc start - Don't edit this section. Run M-x markdown-toc-generate-toc again -->
 **Table of Contents**
-- [Fundamental Concepts](#fundamental-concepts)
-    - [Forward Error Correction (FEC)](#forward-error-correction-fec)
-    - [Erasure FEC Coding](#erasure-fec-coding)
-    - [UDP and Multicast Addressing](#udp-and-multicast-addressing)
-- [Satellite Transmissions](#satellite-transmissions)
-- [Satellite Reception](#satellite-reception)
-- [How Bitcoin Satellite Achieves Reliable Transport of Blocks](#how-bitcoin-satellite-achieves-reliable-transport-of-blocks)
-    - [FEC Chunk Generation and Decoding](#fec-chunk-generation-and-decoding)
-    - [FEC Chunk Encapsulation and Tracking](#fec-chunk-encapsulation-and-tracking)
-    - [Interleaved Chunk Transmissions](#interleaved-chunk-transmissions)
-- [How Bitcoin Satellite Improves Block Transmission Speeds](#how-bitcoin-satellite-improves-block-transmission-speeds)
-- [Compressed Transactions](#compressed-transactions)
-- [Monitoring a Bitcoin Satellite Rx Node](#monitoring-a-bitcoin-satellite-rx-node)
-	- [Monitoring the FEC decoding process](#monitoring-the-fec-decoding-process)
-	- [Monitoring the Txn Hit Ratio](#monitoring-the-txn-hit-ratio)
+
+- [Bitcoin Satellite](#bitcoin-satellite)
+    - [Fundamental Concepts](#fundamental-concepts)
+        - [Forward Error Correction (FEC)](#forward-error-correction-fec)
+        - [Erasure FEC Coding](#erasure-fec-coding)
+        - [UDP and Multicast Addressing](#udp-and-multicast-addressing)
+    - [Satellite Transmissions](#satellite-transmissions)
+    - [Satellite Reception](#satellite-reception)
+    - [How Bitcoin Satellite Achieves Reliable Transport of Blocks](#how-bitcoin-satellite-achieves-reliable-transport-of-blocks)
+        - [FEC Chunk Generation and Decoding](#fec-chunk-generation-and-decoding)
+        - [FEC Chunk Encapsulation and Tracking](#fec-chunk-encapsulation-and-tracking)
+        - [Interleaved Chunk Transmissions](#interleaved-chunk-transmissions)
+        - [Out-of-order Block Processing](#out-of-order-block-processing)
+    - [How Bitcoin Satellite Improves Block Transmission Speeds](#how-bitcoin-satellite-improves-block-transmission-speeds)
+    - [Compressed Transactions](#compressed-transactions)
+    - [Monitoring a Bitcoin Satellite Rx Node](#monitoring-a-bitcoin-satellite-rx-node)
+        - [Monitoring the FEC decoding process](#monitoring-the-fec-decoding-process)
+        - [Monitoring the Txn Hit Ratio](#monitoring-the-txn-hit-ratio)
+
 <!-- markdown-toc end -->
 
 Bitcoin Satellite is an application based on [Bitcoin
@@ -408,9 +414,9 @@ seconds. For Stream 3, the Tx nodes allocate approximately 1.5 Mbps, such that
 they send one FEC chunk in roughly every 6.46 milliseconds. Ultimately, the Tx
 nodes can send one fragment of each block in the 4000-block interleave window
 within approximately `4000 * 6.46 = 25.8` seconds. In practice, however, because
-Streams 2 and 3 can be preempted by Stream 1 when a new block is mined, these
-speeds are slightly lower. Correspondingly, the intervals to complete each
-iteration are moderately longer.
+Streams 2 and 3 can be preempted by [Stream 1](#satellite-transmissions) when a
+new block is mined, these speeds are slightly lower. Correspondingly, the
+intervals to complete each iteration are moderately longer.
 
 In any case, the key figure is the outage protection that each stream
 provides. The Blockstream Satellite Tx nodes send each FEC-encoded block with
@@ -450,11 +456,64 @@ Lastly, note that [Stream 1](#satellite-transmissions) (which carries recently
 mined blocks) does not interleave chunk transmissions. The rationale is that
 Stream 1 focuses on transporting a single block (a new block in the chain) as
 quickly as possible. Thus, the interleaved transmission approach does not apply
-to it. Besides, Stream 1 benefits from extra redundancy, as explained in the
-next section, so it needs less protection that the blocks sent over Stream 2
-and 3. Furthermore, if a receiver fails to receive the new block sent over
-Stream 1, it can still get the repetition of this block sent shortly afterward
-over Stream 2.
+to it. Besides, Stream 1 benefits from extra redundancy, as explained later, so
+it needs less protection that the blocks sent over Stream 2 and 3. Furthermore,
+if a receiver fails to receive the new block sent over Stream 1, it can still
+get the repetition of this block sent shortly afterward over Stream 2.
+
+### Out-of-order Block Processing
+
+Another essential feature of Bitcoin Satellite is the processing of blocks
+received out of order. All blocks in the
+[blockchain](https://en.bitcoin.it/wiki/Block_chain) have a number since the
+[Genesis block](https://en.bitcoin.it/wiki/Genesis_block). This number is the
+so-called [block height](https://developer.bitcoin.org/glossary.html). A block
+is said to be *in order* when its height is equal to the previous block height
+plus one. Otherwise, the block is out of order. For example, if the previously
+received block has height `640299` and the node subsequently receives height
+`640302`, the latter is out of order.
+
+As explained earlier, [Stream 2 and Stream 3](#satellite-transmissions) send
+several blocks in parallel (with time-interleaved FEC chunks). Hence, on a
+window of blocks sent in parallel, the shorter blocks tend to complete
+earlier. This means that the blocks are not received in sequence. This parallel
+transmission feature is the first cause of blocks received out of order by a
+Bitcoin Satellite Rx node.
+
+Next, recall that [Stream 1](#satellite-transmissions) sends new blocks as they
+arise in the p2p network. Therefore, Stream 1 always transmits the blocks in
+sequence. The only exception is when there is a [chain
+reorgnization](https://en.bitcoin.it/wiki/Chain_Reorganization).
+
+Nevertheless, an Rx node can fail to receive a block transmitted by Stream 1,
+and then wait for the repetition of this block sent later through Stream 2. When
+this happens, the node may wait significantly (up to hours) for the repetition
+of the missing block to complete via Stream 2. In the meantime, the node will
+continue to receive new blocks via Stream 1. From this point on, all blocks
+received via Stream 1 become effectively out-of-order blocks, because they are
+on top of a block that is still missing. This is the second reason why blocks
+can be received out of order.
+
+Lastly, there is a third scenario where blocks become out of order. Recall that
+Bitcoin Satellite propagates the entire blockchain through Stream 3. Thus, an Rx
+node may start with an empty Bitcoin data directory and achieve the full
+synchronization (namely the [initial block
+download](https://bitcoin.org/en/full-node#initial-block-downloadibd)) while
+disconnected from the internet. However, the problem is that when the Rx node is
+launched, the Blockstream Satellite Tx node may be transmitting any block, not
+necessarily the first block. Thus, the Rx node can start from any height within
+the chain. As a result, the node receives the entire chain out of order until it
+catches the chain's start.
+
+To overcome the three referred scenarios, Bitcoin Satellite includes a mechanism
+to save out-of-order blocks (OOOBs) on a dedicated database. Any block received
+out of order via Blockstream Satellite (more specifically via the
+`-udpmulticast` `bitcoind` option) is minimally validated. If it passes the
+minimal validation test, it is stored on the OOOB database. Correspondingly,
+whenever a block is processed in regular order, Bitcoin Satellite checks if the
+subsequent blocks (to be placed on top of this block) are available on the OOOB
+database. When they are available, the Bitcoin Satellite Rx node will process
+these succeeding blocks immediately.
 
 ## How Bitcoin Satellite Improves Block Transmission Speeds
 
