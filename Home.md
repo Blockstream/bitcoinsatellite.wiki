@@ -25,11 +25,14 @@
         - [Observing Out-of-Order Block Receptions](#observing-out-of-order-block-receptions)
 
 <!-- markdown-toc end -->
+<!-- pdf start -->
+[PDF Version](doc/bitcoin-satellite.pdf)
+<!-- pdf end -->
 
 Bitcoin Satellite is an application based on [Bitcoin
 FIBRE](https://bitcoinfibre.org) and [Bitcoin Core](https://bitcoincore.org). It
 is the application used for transmission and reception of blocks over the
-[Blockstream Satellite network](https://blockstream.com/satellite. The
+[Blockstream Satellite network](https://blockstream.com/satellite). The
 transmitter (Tx) nodes maintained by Blockstream use this application to send
 blocks over the satellite links. The receiver (Rx) nodes run by users worldwide,
 in turn, rely on this application in conjunction with specialized receiver
