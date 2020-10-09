@@ -49,6 +49,13 @@ In this guide, we thoroughly explain the mechanisms introduced by options
 `-udpmulticasttx` and `-udpmulticast`. More generally, we explain how Bitcoin
 Satellite works and how you can use it effectively.
 
+The Bitcoin Satellite application can be installed through the [Blockstream Satellite 
+command-line interface (blocksat-cli)]
+(https://github.com/Blockstream/satellite/blob/master/doc/bitcoin.md). This guide is
+based on version `v0.19.1.0-g7b38d9fef67f4c05ee719126bccd7c71162e72ee`. 
+
+> You can check your version by executing command `bitcoind --version`.
+
 ## Fundamental Concepts
 
 To start, we shall explain some of the fundamental concepts. If you understand
@@ -753,10 +760,10 @@ Furthermore, as soon as the node decodes the [header
 object](#data-structures-used-to-transport-blocks-over-bitcoin-satellite), where it 
 finds the block height information, it can check whether the block is needed or
 already available locally. If the block is already available locally, the node 
-stops processing the block. Any further FEC chunks received for this block are not 
+stops processing the block. Further FEC chunks received for this block are not 
 processed, to avoid unnecessary work.
 
-Utimately, when the node is in sync with the block chain and operating for a 
+Utimately, when the node is in sync with the blockchain and operating for a 
 sufficiently  long interval,  command `getchunkstats` commonly returns zero blocks 
 and chunks, as follows:
 
