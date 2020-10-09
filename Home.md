@@ -767,7 +767,7 @@ and chunks, as follows:
 }
 ```
 
-This is a valid results when all blocks being received over satellite are already 
+This is a valid result when all blocks being received over satellite are already 
 available locally. However, as soon as the node starts to receive a new block (one 
 that is not available locally yet), these counts become non-zero.
 
