@@ -731,8 +731,8 @@ corresponding number of chunks, as follows:
 ```
 
 Alternatively, when the block heights are already known, the command
-returns also progress information concerning the block with minimum and maximum
-heights among the blocks being received, as follows:
+returns also progress information concerning the blocks with minimum and maximum
+heights among the ones being received, as follows:
 
 ```
 {
