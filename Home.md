@@ -50,9 +50,8 @@ In this guide, we thoroughly explain the mechanisms introduced by options
 Satellite works and how you can use it effectively.
 
 The Bitcoin Satellite application can be installed through the [Blockstream Satellite 
-command-line interface (blocksat-cli)]
-(https://github.com/Blockstream/satellite/blob/master/doc/bitcoin.md). This guide is
-based on version `v0.19.1.0-g7b38d9fef67f4c05ee719126bccd7c71162e72ee`. 
+command-line interface (blocksat-cli)](https://github.com/Blockstream/satellite/blob/master/doc/bitcoin.md). 
+This guide is based on version `v0.19.1.0-g7b38d9fef67f4c05ee719126bccd7c71162e72ee`. 
 
 > You can check your version by executing command `bitcoind --version`.
 
