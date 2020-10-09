@@ -702,15 +702,15 @@ few extra things you can do to monitor your node, explained next.
 
 ### Monitoring the FEC decoding process
 
-Bitcoin Satellite has an RPC command called `getchunkstats` that provides
+Bitcoin Satellite has an RPC command called `getchunkstats`, which provides
 information regarding FEC decoding. You can run it like so:
 
 ```
 bitcoin-cli getchunkstats
 ```
 
-The result of this command could contain only the number of blocks that are
-being received [in parallel](#interleaved-chunk-transmissions), with the
+This command returns the number of blocks that are
+being received [in parallel](#interleaved-chunk-transmissions) and the
 corresponding number of chunks, as follows:
 
 ```
@@ -720,10 +720,9 @@ corresponding number of chunks, as follows:
 }
 ```
 
-
-Alternatively, when the heights of the blocks are already known, the command
+Alternatively, when the block heights are already known, the command
 returns also progress information concerning the block with minimum and maximum
-heights among the blocks being received (whose heights are known), as follows:
+heights among the blocks being received, as follows:
 
 ```
 {
@@ -747,10 +746,29 @@ heights among the blocks being received (whose heights are known), as follows:
 However, note that the Rx node first needs to decode the [header
 object](#data-structures-used-to-transport-blocks-over-bitcoin-satellite) (with
 the `HeaderAndLengthShortTxIDs` structure) to become aware of the incoming
-block's height. Furthermore, to optimize memory usage, most header objects are
-not decoded until the body is fully decodable too. As a result, in most cases,
-the call to `bitcoin-cli getchunkstats` returns only the former result,
-containing only the number of blocks and chunks.
+block's height. Thus, often the call to `bitcoin-cli getchunkstats`  returns the
+former result, containing only the number of blocks and chunks.
+
+Furthermore, as soon as the node decodes the [header
+object](#data-structures-used-to-transport-blocks-over-bitcoin-satellite), where it 
+finds the block height information, it can check whether the block is needed or
+already available locally. If the block is already available locally, the node 
+stops processing the block. Any further FEC chunks received for this block are not 
+processed, to avoid unnecessary work.
+
+Utimately, when the node is sync with the block chain and operating for a sufficiently 
+long interval,  command `getchunkstats` commonly returns zero blocks and chunks, as 
+follows:
+
+```
+{
+  "n_blks": 0,
+  "n_chunks": 0
+}
+```
+
+However, as soon as it starts to receive a new block (not available locally yet), these
+counts become non-zero.
 
 An alternative view can be obtained by running `getchunkstats` with argument
 `0`, as follows:
