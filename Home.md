@@ -756,9 +756,9 @@ already available locally. If the block is already available locally, the node
 stops processing the block. Any further FEC chunks received for this block are not 
 processed, to avoid unnecessary work.
 
-Utimately, when the node is sync with the block chain and operating for a sufficiently 
-long interval,  command `getchunkstats` commonly returns zero blocks and chunks, as 
-follows:
+Utimately, when the node is in sync with the block chain and operating for a 
+sufficiently  long interval,  command `getchunkstats` commonly returns zero blocks 
+and chunks, as follows:
 
 ```
 {
@@ -767,8 +767,9 @@ follows:
 }
 ```
 
-However, as soon as it starts to receive a new block (not available locally yet), these
-counts become non-zero.
+This is a valid results when all blocks being received over satellite are already 
+available locally. However, as soon as the node starts to receive a new block (one 
+that is not available locally yet), these counts become non-zero.
 
 An alternative view can be obtained by running `getchunkstats` with argument
 `0`, as follows:
