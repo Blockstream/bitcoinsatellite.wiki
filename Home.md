@@ -756,7 +756,7 @@ heights among the ones being received, as follows:
 However, note that the Rx node first needs to decode the [header
 object](#data-structures-used-to-transport-blocks-over-bitcoin-satellite) (with
 the `HeaderAndLengthShortTxIDs` structure) to become aware of the incoming
-block's height. Thus, often the call to `bitcoin-cli getchunkstats`  returns the
+heights. Thus, often the call to `bitcoin-cli getchunkstats`  returns the
 former result, containing only the number of blocks and chunks.
 
 Furthermore, as soon as the node decodes the [header
