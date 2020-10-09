@@ -764,7 +764,7 @@ object](#data-structures-used-to-transport-blocks-over-bitcoin-satellite), where
 finds the block height information, it can check whether the block is needed or
 already available locally. If the block is already available locally, the node 
 stops processing the block. Further FEC chunks received for this block are not 
-processed, to avoid unnecessary work.
+processed to avoid unnecessary work.
 
 Utimately, when the node is in sync with the blockchain and operating for a 
 sufficiently  long interval,  command `getchunkstats` commonly returns zero blocks 
