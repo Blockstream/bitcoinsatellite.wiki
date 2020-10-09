@@ -45,15 +45,13 @@ transmission and reception of data over one-way multicast-addressed UDP
 streams. Such UDP multicast streams can carry blockchain data with special
 mechanisms that are suitable for satellite transmissions.
 
+You can install Bitcoin Satellite directly from Blockstream Satellite's 
+command-line interface (blocksat-cli). Please refer to the [project's documentation](https://github.com/Blockstream/satellite/blob/master/doc/bitcoin.md) for further
+instructions.
+
 In this guide, we thoroughly explain the mechanisms introduced by options
 `-udpmulticasttx` and `-udpmulticast`. More generally, we explain how Bitcoin
 Satellite works and how you can use it effectively.
-
-The Bitcoin Satellite application can be installed through the [Blockstream Satellite 
-command-line interface (blocksat-cli)](https://github.com/Blockstream/satellite/blob/master/doc/bitcoin.md). 
-This guide is based on version `v0.19.1.0-g7b38d9fef67f4c05ee719126bccd7c71162e72ee`. 
-
-> You can check your version by executing command `bitcoind --version`.
 
 ## Fundamental Concepts
 
@@ -705,6 +703,12 @@ with the blockchain and receiving multicast-addressed UDP data via the satellite
 receiver. You can check this based on the logs collected by the `debug.log` file
 in your Bitcoin data directory (by default `~/.bitcoin`). However, there are a
 few extra things you can do to monitor your node, explained next.
+
+The explanation that follows applies to Bitcoin Satellite version 
+`v0.19.1.0-g7b38d9fef67f4c05ee719126bccd7c71162e72ee`. You can check your version 
+by executing command `bitcoind --version`. If you would like to update Bitcoin 
+Satellite to the latest version, please refer to the instructions provided on
+[blocksat-cli's documentation](https://github.com/Blockstream/satellite/blob/master/doc/quick-reference.md#5-bitcoin-satellite-setup).
 
 ### Monitoring the FEC decoding process
 
