@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Remove Markdown TOC and save as pdf with LaTeX TOC
-TOCSTART="<!-- markdown-toc start - Don't edit this section. Run M-x markdown-toc-generate-toc again -->"
+TOCSTART="<!-- markdown-toc start - Don't edit this section. Run M-x markdown-toc-refresh-toc -->"
 TOCEND="<!-- markdown-toc end -->"
 PTOCSTART="<!-- pdf start -->"
 PTOCEND="<!-- pdf end -->"
